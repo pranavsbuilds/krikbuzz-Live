@@ -1,0 +1,29 @@
+# Dependencies & build outputs
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Environment & secrets (NEVER commit real keys)
+.env
+.env.*
+!.env.example
+
+# Logs & OS
+*.log
+npm-debug.log*
+.DS_Store
+
+# Workspace/container dotfiles (non-project)
+.android/
+.gradle/
+.gemini/
+.cache/
+.npm/
+.local/
+.bash_logout
+.bashrc
+.profile
+upload/
