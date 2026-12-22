@@ -1,0 +1,174 @@
+import { describe, expect, it, vi } from "vitest";
+import { DEMO_MATCH_ID, seedDemoMatch } from "../../src/server/db/seed.js";
+import { MemoryMatchStore } from "../../src/server/modules/matches/memory-store.js";
+import { DemoSimulatorLoop, SimulatorService } from "../../src/server/modules/simulator/index.js";
+import type { WsMatchEvent } from "../../src/server/modules/ws/index.js";
+
+describe("BS-M7: SimulatorService", () => {
+  it("serializes concurrent stepMatch calls via mutex with gapless seq", async () => {
+    const store = new MemoryMatchStore();
+    await seedDemoMatch(store);
+    const events: WsMatchEvent[] = [];
+
+    const service = new SimulatorService({
+      store,
+      broadcast: (_matchId, evt) => events.push(evt),
+      commentaryGenerator: async () => ({ commentary: "Nice shot!", source: "fallback" }),
+    });
+
+    await Promise.all([
+      service.stepMatch(DEMO_MATCH_ID, "dot"),
+      service.stepMatch(DEMO_MATCH_ID, "1"),
+      service.stepMatch(DEMO_MATCH_ID, "4"),
+      service.stepMatch(DEMO_MATCH_ID, "6"),
+      service.stepMatch(DEMO_MATCH_ID, "wide"),
+    ]);
+    await service.flushCommentary();
+
+    const ballSeqs = events.filter((e) => e.type === "ball").map((e) => e.seq);
+    expect(ballSeqs).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("broadcasts ball immediately before slow async commentary resolves and persists commentary", async () => {
+    const store = new MemoryMatchStore();
+    await seedDemoMatch(store);
+    const events: WsMatchEvent[] = [];
+
+    let releaseAi!: () => void;
+    const aiGate = new Promise<void>((r) => {
+      releaseAi = r;
+    });
+
+    const service = new SimulatorService({
+      store,
+      broadcast: (_matchId, evt) => events.push(evt),
+      commentaryGenerator: async () => {
+        await aiGate;
+        return { commentary: "Smacked over cover for FOUR!", source: "llm" };
+      },
+    });
+
+    await service.stepMatch(DEMO_MATCH_ID, "4");
+
+    // Ball event is already broadcast with commentary: null before AI finishes
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ type: "ball", seq: 1, commentary: null });
+
+    releaseAi();
+    await service.flushCommentary();
+
+    expect(events).toHaveLength(2);
+    expect(events[1]).toMatchObject({
+      type: "commentary",
+      seq: 1,
+      commentary: "Smacked over cover for FOUR!",
+      source: "llm",
+    });
+
+    const stored = await store.getBallsSince(DEMO_MATCH_ID, 0);
+    expect(stored[0].commentary).toBe("Smacked over cover for FOUR!");
+    expect(stored[0].commentarySrc).toBe("llm");
+  });
+
+  it("emits innings_end -> new_innings and match_end (with nextMatchPreview.toss) -> match_reset while keeping seq monotonic", async () => {
+    const store = new MemoryMatchStore();
+    await seedDemoMatch(store);
+    const events: WsMatchEvent[] = [];
+    const onOverComplete = vi.fn();
+    const onInningsEnd = vi.fn();
+
+    const service = new SimulatorService({
+      store,
+      broadcast: (_matchId, evt) => events.push(evt),
+      commentaryGenerator: async () => ({ commentary: "Line", source: "fallback" }),
+      hooks: { onOverComplete, onInningsEnd },
+    });
+
+    // All out innings 1 in 10 wickets
+    for (let i = 0; i < 10; i++) {
+      await service.stepMatch(DEMO_MATCH_ID, "wicket");
+    }
+    expect(events.some((e) => e.type === "innings_end")).toBe(true);
+    expect(onInningsEnd).toHaveBeenCalledTimes(1);
+
+    // Next step starts innings 2 and emits Ball #11
+    await service.stepMatch(DEMO_MATCH_ID, "dot");
+    const newInnIdx = events.findIndex((e) => e.type === "new_innings");
+    expect(newInnIdx).toBeGreaterThan(-1);
+    const ballAfterNewInn = events[newInnIdx + 1];
+    expect(ballAfterNewInn).toMatchObject({ type: "ball", seq: 11, innings: 2 });
+
+    // Score 4 runs in innings 2 to win immediately (target is 1)
+    await service.stepMatch(DEMO_MATCH_ID, "4");
+    const matchEndEvt = events.find((e) => e.type === "match_end");
+    expect(matchEndEvt).toBeDefined();
+    if (matchEndEvt?.type === "match_end") {
+      expect(matchEndEvt.isFinal).toBe(true);
+      expect(matchEndEvt.champion).not.toBeNull();
+      expect(matchEndEvt.nextMatchPreview.seasonNumber).toBe(2);
+      expect(matchEndEvt.nextMatchPreview.round).toBe("QF");
+      expect(matchEndEvt.nextMatchPreview.toss).toBeDefined();
+    }
+
+    // Next tick rolls over to Season 2 QF1 with seq = 13 (never resets to 0!)
+    await service.stepMatch(DEMO_MATCH_ID, "dot");
+    const resetIdx = events.findIndex((e) => e.type === "match_reset");
+    expect(resetIdx).toBeGreaterThan(-1);
+    expect(events[resetIdx]).toMatchObject({
+      type: "match_reset",
+      cycle: 2,
+      seasonNumber: 2,
+      round: "QF",
+      slot: 1,
+    });
+    expect(events[resetIdx + 1]).toMatchObject({
+      type: "ball",
+      seq: 13,
+      cycle: 2,
+      innings: 1,
+    });
+
+    await service.flushCommentary();
+  });
+
+  it("never broadcasts when DB persistence fails", async () => {
+    const store = new MemoryMatchStore();
+    await seedDemoMatch(store);
+    const events: WsMatchEvent[] = [];
+
+    const failingStore = Object.assign(Object.create(Object.getPrototypeOf(store)), store, {
+      withTransaction: async () => {
+        throw new Error("DB down");
+      },
+    });
+
+    const service = new SimulatorService({
+      store: failingStore,
+      broadcast: (_matchId, evt) => events.push(evt),
+    });
+
+    await expect(service.stepMatch(DEMO_MATCH_ID, "4")).rejects.toThrow("DB down");
+    expect(events).toHaveLength(0);
+  });
+
+  it("runs DemoSimulatorLoop continuously and stops cleanly", async () => {
+    const store = new MemoryMatchStore();
+    await seedDemoMatch(store);
+    const events: WsMatchEvent[] = [];
+
+    const service = new SimulatorService({
+      store,
+      broadcast: (_matchId, evt) => events.push(evt),
+      commentaryGenerator: async () => ({ commentary: "Tick", source: "fallback" }),
+    });
+    const loop = new DemoSimulatorLoop(service, { matchId: DEMO_MATCH_ID, intervalMs: 30 });
+
+    loop.start();
+    await new Promise((r) => setTimeout(r, 120));
+    loop.stop();
+    await service.flushCommentary();
+
+    expect(events.filter((e) => e.type === "ball").length).toBeGreaterThanOrEqual(2);
+    expect(loop.isRunning()).toBe(false);
+  });
+});

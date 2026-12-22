@@ -1,0 +1,524 @@
+import {
+  generateBallCommentary,
+  type CommentaryGenerator,
+} from "../ai/index.js";
+import type {
+  BallRecord,
+  MatchRecord,
+  MatchStore,
+  NextMatchPreview,
+} from "../matches/types.js";
+import { formatOvers } from "../stats/index.js";
+import {
+  toWsBallMessage,
+  type BroadcastFn,
+  type WsBallMessage,
+  type WsMatchEvent,
+} from "../ws/index.js";
+import {
+  createInitialMatchState,
+  startSecondInnings,
+  stepDelivery,
+  stepEndOfOver,
+  type DeliveryStepResult,
+  type InningsSummary,
+  type RngFn,
+  type SimulateScenario,
+} from "./engine.js";
+import { KeyedMutex } from "./mutex.js";
+import { getTeamById, toTeamSummary } from "./teams.js";
+import { resolveToss } from "./toss.js";
+import { advanceTournamentAfterFixture } from "./tournament.js";
+
+export class MatchNotFoundError extends Error {
+  constructor(matchId: string) {
+    super(`Match not found: ${matchId}`);
+    this.name = "MatchNotFoundError";
+  }
+}
+
+export interface SimulatorHooks {
+  onOverComplete?: (ctx: {
+    matchId: string;
+    cycle: number;
+    innings: 1 | 2;
+    overNum: number;
+    overRuns: number;
+  }) => Promise<void> | void;
+  onInningsEnd?: (ctx: {
+    matchId: string;
+    cycle: number;
+    innings: 1 | 2;
+    summary: InningsSummary;
+  }) => Promise<void> | void;
+}
+
+export interface SimulatorServiceOptions {
+  store: MatchStore;
+  broadcast: BroadcastFn;
+  commentaryGenerator?: CommentaryGenerator;
+  hooks?: SimulatorHooks;
+  rng?: RngFn;
+}
+
+export interface StepMatchResult {
+  balls: WsBallMessage[];
+  events: WsMatchEvent[];
+  match: {
+    id: string;
+    title: string;
+    status: MatchRecord["status"];
+    cycle: number;
+    currentInnings: 1 | 2;
+    lastSeq: number;
+    toss: MatchRecord["toss"];
+    tournamentId: string | null;
+    fixtureId: string | null;
+    nextFixturePreview: NextMatchPreview | null;
+  };
+}
+
+export class SimulatorService {
+  private readonly mutex = new KeyedMutex();
+  private readonly store: MatchStore;
+  private readonly broadcast: BroadcastFn;
+  private readonly commentaryGenerator: CommentaryGenerator;
+  private readonly hooks: SimulatorHooks;
+  private readonly rng: RngFn;
+  private pendingCommentary = new Set<Promise<void>>();
+
+  constructor(options: SimulatorServiceOptions) {
+    this.store = options.store;
+    this.broadcast = options.broadcast;
+    this.commentaryGenerator =
+      options.commentaryGenerator ?? generateBallCommentary;
+    this.hooks = options.hooks ?? {};
+    this.rng = options.rng ?? Math.random;
+  }
+
+  /**
+   * Waits for any in-flight async commentary tasks (useful in tests/graceful shutdown).
+   */
+  async flushCommentary(): Promise<void> {
+    await Promise.allSettled(Array.from(this.pendingCommentary));
+  }
+
+  async stepMatch(
+    matchId: string,
+    scenario: SimulateScenario = "random",
+  ): Promise<StepMatchResult> {
+    return this.mutex.run(matchId, async () => {
+      const committed = await this.store.withTransaction(async (tx) => {
+        const match = await tx.getMatchForUpdate(matchId);
+        if (!match) {
+          throw new MatchNotFoundError(matchId);
+        }
+
+        const preEvents: WsMatchEvent[] = [];
+        const postEvents: WsMatchEvent[] = [];
+        const overHooks: Array<{
+          matchId: string;
+          cycle: number;
+          innings: 1 | 2;
+          overNum: number;
+          overRuns: number;
+        }> = [];
+        const inningsHooks: Array<{
+          matchId: string;
+          cycle: number;
+          innings: 1 | 2;
+          summary: InningsSummary;
+        }> = [];
+
+        let currentMatch: MatchRecord = { ...match };
+        let engineState = currentMatch.engineState;
+
+        // Pre-ball rollover transition if sitting in innings_break or completed
+        if (engineState.phase === "innings_break") {
+          engineState = startSecondInnings(engineState);
+          currentMatch.status = "live";
+          currentMatch.currentInnings = 2;
+          currentMatch.engineState = engineState;
+
+          preEvents.push({
+            type: "new_innings",
+            matchId: currentMatch.id,
+            cycle: currentMatch.cycle,
+            innings: 2,
+            battingTeam: toTeamSummary(getTeamById(engineState.inningsState.battingTeamId)),
+            bowlingTeam: toTeamSummary(getTeamById(engineState.inningsState.bowlingTeamId)),
+            target: engineState.target!,
+          });
+        } else if (engineState.phase === "completed") {
+          const nextCycle = currentMatch.cycle + 1;
+          const preview = currentMatch.nextFixturePreview;
+
+          if (preview) {
+            const teamA = getTeamById(preview.teamA.id);
+            const teamB = getTeamById(preview.teamB.id);
+            const freshToss = preview.toss;
+            engineState = createInitialMatchState(
+              teamA.id,
+              teamB.id,
+              freshToss,
+              currentMatch.oversPerInnings,
+            );
+            currentMatch = {
+              ...currentMatch,
+              title: `${teamA.shortName} vs ${teamB.shortName} — ${preview.round === "FINAL" ? "Final" : `${preview.round}${preview.slot}`}`,
+              teamAId: teamA.id,
+              teamAName: teamA.name,
+              teamBId: teamB.id,
+              teamBName: teamB.name,
+              status: "live",
+              cycle: nextCycle,
+              currentInnings: 1,
+              toss: freshToss,
+              tournamentId: preview.tournamentId,
+              fixtureId: preview.fixtureId,
+              engineState,
+              nextFixturePreview: null,
+            };
+
+            // Mark the new fixture live in tournament_fixtures
+            const nextFixtures = await tx.getFixturesByTournament(preview.tournamentId);
+            const targetFixture = nextFixtures.find((f) => f.id === preview.fixtureId);
+            if (targetFixture) {
+              targetFixture.status = "live";
+              targetFixture.cycle = nextCycle;
+              targetFixture.toss = freshToss;
+              await tx.applyTournamentMutation({ updatedFixtures: [targetFixture] });
+            }
+
+            preEvents.push({
+              type: "match_reset",
+              matchId: currentMatch.id,
+              cycle: nextCycle,
+              fixtureId: preview.fixtureId,
+              round: preview.round,
+              slot: preview.slot,
+              seasonNumber: preview.seasonNumber,
+              teamA: toTeamSummary(teamA),
+              teamB: toTeamSummary(teamB),
+              toss: freshToss,
+            });
+          } else {
+            // Non-tournament fallback: instant fresh toss on same pair
+            const teamA = getTeamById(currentMatch.teamAId);
+            const teamB = getTeamById(currentMatch.teamBId);
+            const freshToss = resolveToss(teamA, teamB);
+            engineState = createInitialMatchState(
+              teamA.id,
+              teamB.id,
+              freshToss,
+              currentMatch.oversPerInnings,
+            );
+            currentMatch = {
+              ...currentMatch,
+              status: "live",
+              cycle: nextCycle,
+              currentInnings: 1,
+              toss: freshToss,
+              engineState,
+              nextFixturePreview: null,
+            };
+            preEvents.push({
+              type: "match_reset",
+              matchId: currentMatch.id,
+              cycle: nextCycle,
+              fixtureId: null,
+              round: null,
+              slot: null,
+              seasonNumber: null,
+              teamA: toTeamSummary(teamA),
+              teamB: toTeamSummary(teamB),
+              toss: freshToss,
+            });
+          }
+        }
+
+        // Execute shared delivery engine
+        const stepResults: DeliveryStepResult[] =
+          scenario === "end_of_over"
+            ? stepEndOfOver(engineState, this.rng)
+            : [stepDelivery(engineState, scenario, this.rng)];
+
+        const insertedBalls: Array<{ record: BallRecord; wsMessage: WsBallMessage }> = [];
+
+        for (const step of stepResults) {
+          engineState = step.nextState;
+          const ballRecord = await tx.insertBall(currentMatch.id, {
+            cycle: currentMatch.cycle,
+            innings: step.ball.innings,
+            overNum: step.ball.overNum,
+            ballInOver: step.ball.ballInOver,
+            isLegal: step.ball.isLegal,
+            runsOffBat: step.ball.runsOffBat,
+            extrasType: step.ball.extrasType,
+            extrasRuns: step.ball.extrasRuns,
+            totalRuns: step.ball.totalRuns,
+            isWicket: step.ball.isWicket,
+            dismissalType: step.ball.dismissalType,
+            batterId: step.ball.batterId,
+            batterName: step.ball.batterName,
+            nonStrikerId: step.ball.nonStrikerId,
+            bowlerId: step.ball.bowlerId,
+            bowlerName: step.ball.bowlerName,
+            dismissedId: step.ball.dismissedId,
+          });
+          currentMatch.lastSeq = ballRecord.seq;
+
+          const wsMessage = toWsBallMessage(ballRecord, step.ball.scorecard);
+          insertedBalls.push({ record: ballRecord, wsMessage });
+
+          if (
+            step.overCompleted &&
+            step.completedOverNum !== null &&
+            step.completedOverRuns !== null
+          ) {
+            overHooks.push({
+              matchId: currentMatch.id,
+              cycle: currentMatch.cycle,
+              innings: step.ball.innings,
+              overNum: step.completedOverNum,
+              overRuns: step.completedOverRuns,
+            });
+          }
+
+          if (step.inningsEnded && step.endedInningsSummary) {
+            inningsHooks.push({
+              matchId: currentMatch.id,
+              cycle: currentMatch.cycle,
+              innings: step.endedInningsSummary.innings,
+              summary: step.endedInningsSummary,
+            });
+
+            if (!step.matchEnded) {
+              postEvents.push({
+                type: "innings_end",
+                matchId: currentMatch.id,
+                cycle: currentMatch.cycle,
+                innings: step.endedInningsSummary.innings,
+                summary: step.endedInningsSummary,
+                target: engineState.target,
+              });
+            }
+          }
+
+          if (step.matchEnded && step.winnerTeamId && step.resultSummary) {
+            const winnerTeam = getTeamById(step.winnerTeamId);
+            let isFinal = false;
+            let championSummary = null;
+            let nextPreview: NextMatchPreview;
+
+            if (currentMatch.tournamentId && currentMatch.fixtureId) {
+              const tournament = await tx.getTournament(currentMatch.tournamentId);
+              const fixtures = await tx.getFixturesByTournament(currentMatch.tournamentId);
+
+              if (tournament) {
+                const adv = advanceTournamentAfterFixture(
+                  tournament,
+                  fixtures,
+                  currentMatch.fixtureId,
+                  {
+                    winnerTeamId: step.winnerTeamId,
+                    resultSummary: step.resultSummary,
+                    innings1: engineState.innings1Summary!,
+                    innings2: engineState.innings2Summary!,
+                    toss: currentMatch.toss,
+                    cycle: currentMatch.cycle,
+                  },
+                  this.rng,
+                );
+
+                await tx.applyTournamentMutation({
+                  updatedTournaments: [adv.tournament],
+                  createdTournaments: adv.seasonCompleted ? [adv.nextTournament] : [],
+                  updatedFixtures: adv.updatedFixtures,
+                  createdFixtures: adv.createdFixtures,
+                });
+
+                isFinal = adv.seasonCompleted;
+                if (adv.seasonCompleted) {
+                  championSummary = toTeamSummary(winnerTeam);
+                }
+
+                const nextTeamA = getTeamById(adv.nextFixture.teamAId);
+                const nextTeamB = getTeamById(adv.nextFixture.teamBId);
+                const nextToss = adv.nextFixture.toss ?? resolveToss(nextTeamA, nextTeamB);
+
+                nextPreview = {
+                  tournamentId: adv.nextTournament.id,
+                  seasonNumber: adv.nextTournament.seasonNumber,
+                  fixtureId: adv.nextFixture.id,
+                  round: adv.nextFixture.round,
+                  slot: adv.nextFixture.slot,
+                  teamA: toTeamSummary(nextTeamA),
+                  teamB: toTeamSummary(nextTeamB),
+                  toss: nextToss,
+                };
+              } else {
+                const teamA = getTeamById(currentMatch.teamAId);
+                const teamB = getTeamById(currentMatch.teamBId);
+                nextPreview = {
+                  tournamentId: currentMatch.tournamentId,
+                  seasonNumber: 1,
+                  fixtureId: currentMatch.fixtureId,
+                  round: "FINAL",
+                  slot: 1,
+                  teamA: toTeamSummary(teamA),
+                  teamB: toTeamSummary(teamB),
+                  toss: resolveToss(teamA, teamB),
+                };
+              }
+            } else {
+              const teamA = getTeamById(currentMatch.teamAId);
+              const teamB = getTeamById(currentMatch.teamBId);
+              nextPreview = {
+                tournamentId: "standalone",
+                seasonNumber: 1,
+                fixtureId: "standalone",
+                round: "FINAL",
+                slot: 1,
+                teamA: toTeamSummary(teamA),
+                teamB: toTeamSummary(teamB),
+                toss: resolveToss(teamA, teamB),
+              };
+            }
+
+            currentMatch.nextFixturePreview = nextPreview;
+            postEvents.push({
+              type: "match_end",
+              matchId: currentMatch.id,
+              cycle: currentMatch.cycle,
+              winner: toTeamSummary(winnerTeam),
+              resultSummary: step.resultSummary,
+              isFinal,
+              champion: championSummary,
+              nextMatchPreview: nextPreview,
+            });
+          }
+        }
+
+        currentMatch.status = engineState.phase;
+        currentMatch.currentInnings = engineState.currentInnings;
+        currentMatch.engineState = engineState;
+        currentMatch.updatedAt = new Date().toISOString();
+
+        await tx.saveMatch(currentMatch);
+
+        return {
+          match: currentMatch,
+          preEvents,
+          insertedBalls,
+          postEvents,
+          overHooks,
+          inningsHooks,
+        };
+      });
+
+      // === Post-commit: immediate sub-second broadcast (never before DB commit) ===
+      const emittedEvents: WsMatchEvent[] = [];
+
+      for (const evt of committed.preEvents) {
+        this.broadcast(matchId, evt);
+        emittedEvents.push(evt);
+      }
+
+      for (const item of committed.insertedBalls) {
+        this.broadcast(matchId, item.wsMessage);
+        emittedEvents.push(item.wsMessage);
+
+        // Decoupled fire-and-forget AI commentary patch
+        const task = this.dispatchCommentary(item.record, item.wsMessage.scorecard);
+        this.pendingCommentary.add(task);
+        void task.finally(() => {
+          this.pendingCommentary.delete(task);
+        });
+      }
+
+      for (const evt of committed.postEvents) {
+        this.broadcast(matchId, evt);
+        emittedEvents.push(evt);
+      }
+
+      // Non-blocking lifecycle hooks (M4 prediction scoring, G2 innings summary)
+      for (const h of committed.overHooks) {
+        if (this.hooks.onOverComplete) {
+          void Promise.resolve(this.hooks.onOverComplete(h)).catch((err) => {
+            console.error("onOverComplete hook error:", err);
+          });
+        }
+      }
+      for (const h of committed.inningsHooks) {
+        if (this.hooks.onInningsEnd) {
+          void Promise.resolve(this.hooks.onInningsEnd(h)).catch((err) => {
+            console.error("onInningsEnd hook error:", err);
+          });
+        }
+      }
+
+      return {
+        balls: committed.insertedBalls.map((i) => i.wsMessage),
+        events: emittedEvents,
+        match: {
+          id: committed.match.id,
+          title: committed.match.title,
+          status: committed.match.status,
+          cycle: committed.match.cycle,
+          currentInnings: committed.match.currentInnings,
+          lastSeq: committed.match.lastSeq,
+          toss: committed.match.toss,
+          tournamentId: committed.match.tournamentId,
+          fixtureId: committed.match.fixtureId,
+          nextFixturePreview: committed.match.nextFixturePreview,
+        },
+      };
+    });
+  }
+
+  private async dispatchCommentary(
+    ball: BallRecord,
+    scorecard: WsBallMessage["scorecard"],
+  ): Promise<void> {
+    try {
+      const overLabel = ball.isLegal
+        ? `${ball.overNum}.${ball.ballInOver}`
+        : `${formatOvers(scorecard?.legalBalls ?? ball.overNum * 6)}`;
+
+      const result = await this.commentaryGenerator({
+        seq: ball.seq,
+        innings: ball.innings,
+        overLabel,
+        batterName: ball.batterName,
+        bowlerName: ball.bowlerName,
+        runsOffBat: ball.runsOffBat,
+        extrasType: ball.extrasType,
+        extrasRuns: ball.extrasRuns,
+        totalRuns: ball.totalRuns,
+        isWicket: ball.isWicket,
+        dismissalType: ball.dismissalType,
+        scoreRuns: scorecard?.runs ?? 0,
+        scoreWickets: scorecard?.wickets ?? 0,
+      });
+
+      await this.store.updateBallCommentary(
+        ball.matchId,
+        ball.seq,
+        result.commentary,
+        result.source,
+      );
+
+      this.broadcast(ball.matchId, {
+        type: "commentary",
+        matchId: ball.matchId,
+        seq: ball.seq,
+        cycle: ball.cycle,
+        commentary: result.commentary,
+        source: result.source,
+      });
+    } catch (err) {
+      console.error(`Async commentary failed for ${ball.matchId}#${ball.seq}:`, err);
+    }
+  }
+}
