@@ -1,4 +1,4 @@
-import rawTeams from "./data/teams.json" with { type: "json" };
+import rawTeams from "./data/teams.json";
 
 export type PlayerRole = "batsman" | "bowler";
 

@@ -1,17 +1,57 @@
 import http from "node:http";
 import next from "next";
+import { getPool, closePool } from "./db/index.js";
+import { runMigrations } from "./db/migrations.js";
+import { DEMO_MATCH_ID, seedAdminUserFromEnv, seedDemoMatch } from "./db/seed.js";
 import { createApp } from "./index.js";
-import { attachWebSocketHub } from "./modules/ws/index.js";
+import { MemoryMatchStore, PgMatchStore, type MatchStore } from "./modules/matches/index.js";
+import { DemoSimulatorLoop, SimulatorService } from "./modules/simulator/index.js";
+import { MatchWsHub } from "./modules/ws/index.js";
 
 const dev = process.env.NODE_ENV !== "production";
 const port = Number(process.env.PORT ?? 3000);
+const simAutoStart = (process.env.SIM_AUTO_START ?? "true").toLowerCase() !== "false";
+const simIntervalMs = Number(process.env.SIM_INTERVAL_MS ?? 2500);
+
+async function initStore(): Promise<MatchStore> {
+  if (process.env.DATABASE_URL) {
+    const pool = getPool();
+    await runMigrations(pool);
+    await seedAdminUserFromEnv(pool);
+    const pgStore = new PgMatchStore(pool);
+    await seedDemoMatch(pgStore);
+    return pgStore;
+  }
+
+  if (!dev) {
+    throw new Error("DATABASE_URL is required in production");
+  }
+
+  console.warn(
+    "[Krikbuzz Live] DATABASE_URL not set — using in-memory MatchStore for local dev.",
+  );
+  const memStore = new MemoryMatchStore();
+  await seedDemoMatch(memStore);
+  return memStore;
+}
 
 async function main() {
+  const store = await initStore();
+  const hub = new MatchWsHub({ store });
+  const simulatorService = new SimulatorService({
+    store,
+    broadcast: (matchId, event) => hub.broadcast(matchId, event),
+  });
+  const demoLoop = new DemoSimulatorLoop(simulatorService, {
+    matchId: DEMO_MATCH_ID,
+    intervalMs: simIntervalMs,
+  });
+
   const nextApp = next({ dev });
   const handle = nextApp.getRequestHandler();
   await nextApp.prepare();
 
-  const app = createApp();
+  const app = createApp({ store, simulatorService });
 
   // Delegate non-API, non-WS HTTP requests to Next.js
   app.all("*splat", (req, res) => {
@@ -19,11 +59,29 @@ async function main() {
   });
 
   const server = http.createServer(app);
-  attachWebSocketHub(server);
+  hub.attach(server);
 
   server.listen(port, () => {
     console.log(`Krikbuzz Live listening on http://localhost:${port}`);
+    if (simAutoStart) {
+      demoLoop.start();
+      console.log(
+        `[Simulator] Auto-loop started for match "${DEMO_MATCH_ID}" every ${simIntervalMs}ms`,
+      );
+    }
   });
+
+  const shutdown = async () => {
+    demoLoop.stop();
+    await simulatorService.flushCommentary();
+    await hub.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+    await closePool();
+    process.exit(0);
+  };
+
+  process.on("SIGINT", () => void shutdown());
+  process.on("SIGTERM", () => void shutdown());
 }
 
 main().catch((err) => {
