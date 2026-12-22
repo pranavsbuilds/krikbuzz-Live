@@ -1,0 +1,162 @@
+{
+  "season": "IPL 2027",
+  "source": "Previous IPL 2027 auction squads (8 teams, 11 players each: 6 batsmen, 5 bowlers)",
+  "format": {
+    "oversPerInnings": 5,
+    "bracket": [8, 4, 2, 1]
+  },
+  "teams": [
+    {
+      "id": "csk",
+      "name": "Chennai Super Kings",
+      "shortName": "CSK",
+      "color": "#F9CD05",
+      "players": [
+        { "id": "csk-01", "name": "Ruturaj Gaikwad", "role": "batsman" },
+        { "id": "csk-02", "name": "Sanju Samson", "role": "batsman" },
+        { "id": "csk-03", "name": "Shivam Dube", "role": "batsman" },
+        { "id": "csk-04", "name": "Dewald Brevis", "role": "batsman" },
+        { "id": "csk-05", "name": "Sarfaraz Khan", "role": "batsman" },
+        { "id": "csk-06", "name": "Nitish Rana", "role": "batsman" },
+        { "id": "csk-07", "name": "Noor Ahmad", "role": "bowler" },
+        { "id": "csk-08", "name": "Rahul Chahar", "role": "bowler" },
+        { "id": "csk-09", "name": "Mukesh Choudhary", "role": "bowler" },
+        { "id": "csk-10", "name": "Avesh Khan", "role": "bowler" },
+        { "id": "csk-11", "name": "Tushar Deshpande", "role": "bowler" }
+      ]
+    },
+    {
+      "id": "mi",
+      "name": "Mumbai Indians",
+      "shortName": "MI",
+      "color": "#004BA0",
+      "players": [
+        { "id": "mi-01", "name": "Rohit Sharma", "role": "batsman" },
+        { "id": "mi-02", "name": "Suryakumar Yadav", "role": "batsman" },
+        { "id": "mi-03", "name": "Tilak Varma", "role": "batsman" },
+        { "id": "mi-04", "name": "Quinton de Kock", "role": "batsman" },
+        { "id": "mi-05", "name": "Ryan Rickelton", "role": "batsman" },
+        { "id": "mi-06", "name": "Naman Dhir", "role": "batsman" },
+        { "id": "mi-07", "name": "Jasprit Bumrah", "role": "bowler" },
+        { "id": "mi-08", "name": "Arshdeep Singh", "role": "bowler" },
+        { "id": "mi-09", "name": "Matheesha Pathirana", "role": "bowler" },
+        { "id": "mi-10", "name": "Mitchell Santner", "role": "bowler" },
+        { "id": "mi-11", "name": "Shardul Thakur", "role": "bowler" }
+      ]
+    },
+    {
+      "id": "rcb",
+      "name": "Royal Challengers Bengaluru",
+      "shortName": "RCB",
+      "color": "#EC1C24",
+      "players": [
+        { "id": "rcb-01", "name": "Virat Kohli", "role": "batsman" },
+        { "id": "rcb-02", "name": "Rajat Patidar", "role": "batsman" },
+        { "id": "rcb-03", "name": "Phil Salt", "role": "batsman" },
+        { "id": "rcb-04", "name": "Devdutt Padikkal", "role": "batsman" },
+        { "id": "rcb-05", "name": "Jitesh Sharma", "role": "batsman" },
+        { "id": "rcb-06", "name": "Tim David", "role": "batsman" },
+        { "id": "rcb-07", "name": "Josh Hazlewood", "role": "bowler" },
+        { "id": "rcb-08", "name": "Bhuvneshwar Kumar", "role": "bowler" },
+        { "id": "rcb-09", "name": "Krunal Pandya", "role": "bowler" },
+        { "id": "rcb-10", "name": "Yash Dayal", "role": "bowler" },
+        { "id": "rcb-11", "name": "Suyash Sharma", "role": "bowler" }
+      ]
+    },
+    {
+      "id": "kkr",
+      "name": "Kolkata Knight Riders",
+      "shortName": "KKR",
+      "color": "#3A225D",
+      "players": [
+        { "id": "kkr-01", "name": "Rinku Singh", "role": "batsman" },
+        { "id": "kkr-02", "name": "Angkrish Raghuvanshi", "role": "batsman" },
+        { "id": "kkr-03", "name": "Manish Pandey", "role": "batsman" },
+        { "id": "kkr-04", "name": "Finn Allen", "role": "batsman" },
+        { "id": "kkr-05", "name": "Rovman Powell", "role": "batsman" },
+        { "id": "kkr-06", "name": "Rahul Tripathi", "role": "batsman" },
+        { "id": "kkr-07", "name": "Sunil Narine", "role": "bowler" },
+        { "id": "kkr-08", "name": "Varun Chakaravarthy", "role": "bowler" },
+        { "id": "kkr-09", "name": "Harshit Rana", "role": "bowler" },
+        { "id": "kkr-10", "name": "Vaibhav Arora", "role": "bowler" },
+        { "id": "kkr-11", "name": "Anukul Roy", "role": "bowler" }
+      ]
+    },
+    {
+      "id": "srh",
+      "name": "Sunrisers Hyderabad",
+      "shortName": "SRH",
+      "color": "#FF822A",
+      "players": [
+        { "id": "srh-01", "name": "Abhishek Sharma", "role": "batsman" },
+        { "id": "srh-02", "name": "Ishan Kishan", "role": "batsman" },
+        { "id": "srh-03", "name": "Heinrich Klaasen", "role": "batsman" },
+        { "id": "srh-04", "name": "Shimron Hetmyer", "role": "batsman" },
+        { "id": "srh-05", "name": "Shai Hope", "role": "batsman" },
+        { "id": "srh-06", "name": "Nitish Kumar Reddy", "role": "batsman" },
+        { "id": "srh-07", "name": "Pat Cummins", "role": "bowler" },
+        { "id": "srh-08", "name": "T Natarajan", "role": "bowler" },
+        { "id": "srh-09", "name": "Khaleel Ahmed", "role": "bowler" },
+        { "id": "srh-10", "name": "Nathan Ellis", "role": "bowler" },
+        { "id": "srh-11", "name": "Brydon Carse", "role": "bowler" }
+      ]
+    },
+    {
+      "id": "rr",
+      "name": "Rajasthan Royals",
+      "shortName": "RR",
+      "color": "#EA1A85",
+      "players": [
+        { "id": "rr-01", "name": "Yashasvi Jaiswal", "role": "batsman" },
+        { "id": "rr-02", "name": "Riyan Parag", "role": "batsman" },
+        { "id": "rr-03", "name": "Dhruv Jurel", "role": "batsman" },
+        { "id": "rr-04", "name": "Vaibhav Suryavanshi", "role": "batsman" },
+        { "id": "rr-05", "name": "Donovan Ferreira", "role": "batsman" },
+        { "id": "rr-06", "name": "Shubham Dubey", "role": "batsman" },
+        { "id": "rr-07", "name": "Jofra Archer", "role": "bowler" },
+        { "id": "rr-08", "name": "Mohammed Shami", "role": "bowler" },
+        { "id": "rr-09", "name": "Ravi Bishnoi", "role": "bowler" },
+        { "id": "rr-10", "name": "Ravindra Jadeja", "role": "bowler" },
+        { "id": "rr-11", "name": "Sandeep Sharma", "role": "bowler" }
+      ]
+    },
+    {
+      "id": "dc",
+      "name": "Delhi Capitals",
+      "shortName": "DC",
+      "color": "#0078BC",
+      "players": [
+        { "id": "dc-01", "name": "KL Rahul", "role": "batsman" },
+        { "id": "dc-02", "name": "Rishabh Pant", "role": "batsman" },
+        { "id": "dc-03", "name": "David Miller", "role": "batsman" },
+        { "id": "dc-04", "name": "Tristan Stubbs", "role": "batsman" },
+        { "id": "dc-05", "name": "Prithvi Shaw", "role": "batsman" },
+        { "id": "dc-06", "name": "Ashutosh Sharma", "role": "batsman" },
+        { "id": "dc-07", "name": "Axar Patel", "role": "bowler" },
+        { "id": "dc-08", "name": "Mukesh Kumar", "role": "bowler" },
+        { "id": "dc-09", "name": "Lungi Ngidi", "role": "bowler" },
+        { "id": "dc-10", "name": "Jaydev Unadkat", "role": "bowler" },
+        { "id": "dc-11", "name": "Kyle Jamieson", "role": "bowler" }
+      ]
+    },
+    {
+      "id": "pbks",
+      "name": "Punjab Kings",
+      "shortName": "PBKS",
+      "color": "#ED1B24",
+      "players": [
+        { "id": "pbks-01", "name": "Shreyas Iyer", "role": "batsman" },
+        { "id": "pbks-02", "name": "Prabhsimran Singh", "role": "batsman" },
+        { "id": "pbks-03", "name": "Priyansh Arya", "role": "batsman" },
+        { "id": "pbks-04", "name": "Shashank Singh", "role": "batsman" },
+        { "id": "pbks-05", "name": "Marcus Stoinis", "role": "batsman" },
+        { "id": "pbks-06", "name": "Hardik Pandya", "role": "batsman" },
+        { "id": "pbks-07", "name": "Yuzvendra Chahal", "role": "bowler" },
+        { "id": "pbks-08", "name": "Trent Boult", "role": "bowler" },
+        { "id": "pbks-09", "name": "Marco Jansen", "role": "bowler" },
+        { "id": "pbks-10", "name": "Harpreet Brar", "role": "bowler" },
+        { "id": "pbks-11", "name": "Akash Deep", "role": "bowler" }
+      ]
+    }
+  ]
+}
