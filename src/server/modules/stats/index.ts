@@ -1,14 +1,10 @@
-// M2: Pure functions for cricket scorecard computation (runs, wickets, legal-ball overs, run rate)
-export interface ScorecardSummary {
-  runs: number;
-  wickets: number;
-  legalBalls: number;
-  overs: string;
-  runRate: number;
-}
-
-export function formatOvers(legalBalls: number): string {
-  const completedOvers = Math.floor(legalBalls / 6);
-  const ballsInOver = legalBalls % 6;
-  return `${completedOvers}.${ballsInOver}`;
-}
+export {
+  formatOvers,
+  computeRunRate,
+  computeScorecard,
+  type ScorecardSummary,
+  type DetailedScorecard,
+  type BatterLine,
+  type BowlerLine,
+  type ScorecardBallInput,
+} from "./scorecard.js";
