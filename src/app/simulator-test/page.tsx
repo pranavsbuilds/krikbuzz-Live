@@ -129,7 +129,6 @@ export default function SimulatorTestPage() {
   const [lastSeq, setLastSeq] = useState(0);
   const [adminToken, setAdminToken] = useState("");
   const [adminStatus, setAdminStatus] = useState<string | null>(null);
-  const [manualDisconnect, setManualDisconnect] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
   const lastSeqRef = useRef(0);
@@ -263,16 +262,16 @@ export default function SimulatorTestPage() {
     };
   }, [connectWs, fetchSnapshot]);
 
+  const isConnectedOrConnecting = wsState === "open" || wsState === "connecting";
+
   const handleToggleConnection = () => {
-    if (manualDisconnect) {
-      setManualDisconnect(false);
-      connectWs(lastSeqRef.current);
-    } else {
-      setManualDisconnect(true);
+    if (isConnectedOrConnecting) {
       wsRef.current?.close();
       wsRef.current = null;
       setWsState("closed");
       pushEvent("ws", `Manually disconnected at seq=${lastSeqRef.current}`);
+    } else {
+      connectWs(lastSeqRef.current);
     }
   };
 
@@ -339,7 +338,7 @@ export default function SimulatorTestPage() {
               cursor: "pointer",
             }}
           >
-            {manualDisconnect ? `Reconnect (since=${lastSeq})` : "Disconnect"}
+            {isConnectedOrConnecting ? "Disconnect" : `Reconnect (since=${lastSeq})`}
           </button>
         </div>
       </header>
