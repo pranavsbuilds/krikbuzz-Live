@@ -2,11 +2,15 @@ import { Router } from "express";
 import { getTeamById, toTeamSummary } from "../simulator/teams.js";
 import type { MatchStore } from "./types.js";
 
-export function createMatchesRouter(store: MatchStore): Router {
+export function createMatchesRouter(
+  store: MatchStore,
+  onActivity?: (matchId?: string) => void,
+): Router {
   const router = Router();
 
   // Required contract: GET /api/matches
   router.get("/", async (_req, res) => {
+    onActivity?.();
     try {
       const matches = await store.listMatches();
       const snapshot = await store.getTournamentSnapshot();
@@ -64,7 +68,8 @@ export function createMatchesRouter(store: MatchStore): Router {
 
   // Required contract: GET /api/matches/:id/balls?since=<seq>
   router.get("/:id/balls", async (req, res) => {
-    const matchId = req.params.id;
+    const matchId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    onActivity?.(matchId);
     const sinceParam = req.query.since;
     let sinceSeq = 0;
 
@@ -94,11 +99,15 @@ export function createMatchesRouter(store: MatchStore): Router {
   return router;
 }
 
-export function createTournamentRouter(store: MatchStore): Router {
+export function createTournamentRouter(
+  store: MatchStore,
+  onActivity?: (matchId?: string) => void,
+): Router {
   const router = Router();
 
   // New endpoint: GET /api/tournament
   router.get("/", async (_req, res) => {
+    onActivity?.();
     try {
       const snapshot = await store.getTournamentSnapshot();
       res.json({

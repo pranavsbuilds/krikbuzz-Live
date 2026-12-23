@@ -305,6 +305,14 @@ export class PgMatchStore implements MatchStore {
     );
   }
 
+  async pruneBallsBefore(matchId: string, minSeqToKeep: number): Promise<number> {
+    const res = await this.pool.query(
+      "DELETE FROM balls WHERE match_id = $1 AND seq < $2",
+      [matchId, minSeqToKeep],
+    );
+    return res.rowCount ?? 0;
+  }
+
   async getTournamentSnapshot(): Promise<{
     activeSeason: { tournament: TournamentRecord; fixtures: FixtureRecord[] } | null;
     history: TournamentRecord[];

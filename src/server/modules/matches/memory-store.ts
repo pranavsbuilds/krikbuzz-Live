@@ -67,6 +67,15 @@ export class MemoryMatchStore implements MatchStore {
     }
   }
 
+  async pruneBallsBefore(matchId: string, minSeqToKeep: number): Promise<number> {
+    const balls = this.ballsByMatch.get(matchId);
+    if (!balls) return 0;
+    const kept = balls.filter((b) => b.seq >= minSeqToKeep);
+    const removed = balls.length - kept.length;
+    this.ballsByMatch.set(matchId, kept);
+    return removed;
+  }
+
   async getTournamentSnapshot(): Promise<{
     activeSeason: { tournament: TournamentRecord; fixtures: FixtureRecord[] } | null;
     history: TournamentRecord[];

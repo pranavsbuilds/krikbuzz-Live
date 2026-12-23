@@ -133,6 +133,7 @@ interface ReplayEntry {
 
 export interface MatchWsHubOptions {
   store?: Pick<MatchStore, "getBallsSince">;
+  onActivity?: (matchId: string) => void;
 }
 
 export class MatchWsHub {
@@ -140,13 +141,22 @@ export class MatchWsHub {
   private liveClients = new Map<string, Set<WebSocket>>();
   private replayingClients = new Map<string, Set<ReplayEntry>>();
   private store?: Pick<MatchStore, "getBallsSince">;
+  private onActivity?: (matchId: string) => void;
 
   constructor(options?: MatchWsHubOptions) {
     this.store = options?.store;
+    this.onActivity = options?.onActivity;
   }
 
   setStore(store: Pick<MatchStore, "getBallsSince">): void {
     this.store = store;
+  }
+
+  getClientCount(matchId: string): number {
+    return (
+      (this.liveClients.get(matchId)?.size ?? 0) +
+      (this.replayingClients.get(matchId)?.size ?? 0)
+    );
   }
 
   attach(server: Server): WebSocketServer {
@@ -179,6 +189,7 @@ export class MatchWsHub {
     matchId: string,
     sinceSeq: number,
   ): Promise<void> {
+    this.onActivity?.(matchId);
     this.safeSend(socket, { type: "connected", matchId, status: "ok" });
 
     // If no store attached yet, subscribe directly to live updates

@@ -12,6 +12,8 @@ const dev = process.env.NODE_ENV !== "production";
 const port = Number(process.env.PORT ?? 3000);
 const simAutoStart = (process.env.SIM_AUTO_START ?? "true").toLowerCase() !== "false";
 const simIntervalMs = Number(process.env.SIM_INTERVAL_MS ?? 2500);
+const simIdleTimeoutMs = Number(process.env.SIM_IDLE_TIMEOUT_MS ?? 180000);
+const ballRetentionCount = Number(process.env.BALL_RETENTION_COUNT ?? 5000);
 
 async function initStore(): Promise<MatchStore> {
   if (process.env.DATABASE_URL) {
@@ -37,21 +39,27 @@ async function initStore(): Promise<MatchStore> {
 
 async function main() {
   const store = await initStore();
-  const hub = new MatchWsHub({ store });
+  let demoLoop: DemoSimulatorLoop | null = null;
+  const onActivity = () => demoLoop?.touchActivity();
+
+  const hub = new MatchWsHub({ store, onActivity });
   const simulatorService = new SimulatorService({
     store,
     broadcast: (matchId, event) => hub.broadcast(matchId, event),
+    retentionCount: ballRetentionCount,
   });
-  const demoLoop = new DemoSimulatorLoop(simulatorService, {
+  demoLoop = new DemoSimulatorLoop(simulatorService, {
     matchId: DEMO_MATCH_ID,
     intervalMs: simIntervalMs,
+    idleTimeoutMs: simIdleTimeoutMs,
+    getActiveClients: () => hub.getClientCount(DEMO_MATCH_ID),
   });
 
   const nextApp = next({ dev });
   const handle = nextApp.getRequestHandler();
   await nextApp.prepare();
 
-  const app = createApp({ store, simulatorService });
+  const app = createApp({ store, simulatorService, onActivity });
 
   // Delegate non-API, non-WS HTTP requests to Next.js
   app.all("*splat", (req, res) => {

@@ -59,6 +59,7 @@ export interface SimulatorServiceOptions {
   commentaryGenerator?: CommentaryGenerator;
   hooks?: SimulatorHooks;
   rng?: RngFn;
+  retentionCount?: number;
 }
 
 export interface StepMatchResult {
@@ -85,6 +86,7 @@ export class SimulatorService {
   private readonly commentaryGenerator: CommentaryGenerator;
   private readonly hooks: SimulatorHooks;
   private readonly rng: RngFn;
+  private readonly retentionCount: number;
   private pendingCommentary = new Set<Promise<void>>();
 
   constructor(options: SimulatorServiceOptions) {
@@ -94,6 +96,8 @@ export class SimulatorService {
       options.commentaryGenerator ?? generateBallCommentary;
     this.hooks = options.hooks ?? {};
     this.rng = options.rng ?? Math.random;
+    this.retentionCount =
+      options.retentionCount ?? Number(process.env.BALL_RETENTION_COUNT ?? 5000);
   }
 
   /**
@@ -423,6 +427,16 @@ export class SimulatorService {
       for (const evt of committed.preEvents) {
         this.broadcast(matchId, evt);
         emittedEvents.push(evt);
+
+        // Rolling ball retention on match rollover (protects Neon Free 1 GB cap; last_seq never resets)
+        if (evt.type === "match_reset" && this.retentionCount > 0) {
+          const minSeqToKeep = committed.match.lastSeq - this.retentionCount + 1;
+          if (minSeqToKeep > 1) {
+            void this.store.pruneBallsBefore(matchId, minSeqToKeep).catch((err) => {
+              console.error(`Ball retention prune failed for ${matchId}:`, err);
+            });
+          }
+        }
       }
 
       for (const item of committed.insertedBalls) {

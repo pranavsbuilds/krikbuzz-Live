@@ -3,7 +3,10 @@ import { requireAdmin } from "../auth/index.js";
 import { isValidScenario, SIMULATE_SCENARIOS } from "./engine.js";
 import { MatchNotFoundError, type SimulatorService } from "./service.js";
 
-export function createSimulatorRouter(service: SimulatorService): Router {
+export function createSimulatorRouter(
+  service: SimulatorService,
+  onActivity?: (matchId?: string) => void,
+): Router {
   const router = Router();
 
   // Required contract: POST /api/matches/:id/simulate (admin only)
@@ -20,6 +23,7 @@ export function createSimulatorRouter(service: SimulatorService): Router {
       return;
     }
 
+    onActivity?.(matchId);
     try {
       const result = await service.stepMatch(matchId, scenario);
       res.json(result);

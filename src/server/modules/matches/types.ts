@@ -118,6 +118,7 @@ export interface MatchStore {
     commentary: string,
     source: CommentarySource,
   ): Promise<void>;
+  pruneBallsBefore(matchId: string, minSeqToKeep: number): Promise<number>;
   getTournamentSnapshot(): Promise<{
     activeSeason: {
       tournament: TournamentRecord;

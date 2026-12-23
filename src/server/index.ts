@@ -18,6 +18,7 @@ import {
 export interface AppDependencies {
   store?: MatchStore;
   simulatorService?: SimulatorService;
+  onActivity?: (matchId?: string) => void;
 }
 
 export function createApp(deps?: AppDependencies): Express {
@@ -26,6 +27,7 @@ export function createApp(deps?: AppDependencies): Express {
   app.use(express.json());
 
   // Required contract: GET /api/health -> { "status": "ok" }
+  // Intentionally does NOT call onActivity so uptime monitors do not keep Neon awake.
   app.get("/api/health", (_req, res) => {
     res.json({ status: "ok" });
   });
@@ -34,7 +36,7 @@ export function createApp(deps?: AppDependencies): Express {
   app.use("/api/auth", authRouter);
   app.use(
     "/api/matches",
-    deps?.store ? createMatchesRouter(deps.store) : matchesRouter,
+    deps?.store ? createMatchesRouter(deps.store, deps.onActivity) : matchesRouter,
   );
   app.use("/api/matches", predictionsRouter);
   app.use("/api/matches", chatRouter);
@@ -42,12 +44,12 @@ export function createApp(deps?: AppDependencies): Express {
   app.use(
     "/api/matches",
     deps?.simulatorService
-      ? createSimulatorRouter(deps.simulatorService)
+      ? createSimulatorRouter(deps.simulatorService, deps.onActivity)
       : simulatorRouter,
   );
 
   if (deps?.store) {
-    app.use("/api/tournament", createTournamentRouter(deps.store));
+    app.use("/api/tournament", createTournamentRouter(deps.store, deps.onActivity));
   }
 
   return app;
