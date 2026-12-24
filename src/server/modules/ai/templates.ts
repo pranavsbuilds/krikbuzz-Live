@@ -133,11 +133,14 @@ function streakLine(
   const how = ball.dismissalType ? DISMISSAL_PHRASE[ball.dismissalType] : "out!";
 
   if (key === "dot") {
-    const dots = trailingStreak(previous, "dot");
+    const dots = trailingStreak(previous, "dot") + 1;
     if (dots >= 4) {
       return `${ball.overLabel} Pressure building on ${ball.batterName}. ${ball.bowlerName} keeps it tight ${scoreTag}.`;
     }
-    if (dots >= 2) {
+    if (dots === 3) {
+      return `${ball.overLabel} Three dots in a row. ${ball.bowlerName} is on top against ${ball.batterName} ${scoreTag}.`;
+    }
+    if (dots === 2) {
       return `${ball.overLabel} Two dots in a row. ${ball.bowlerName} is on top against ${ball.batterName} ${scoreTag}.`;
     }
     return null;

@@ -105,6 +105,12 @@ export function cleanLine(raw: string | null): string | null {
   return line;
 }
 
+const NUMBER_TOKEN_RE = /\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g;
+
+function parseNumberToken(token: string): number {
+  return Number(token.replaceAll(",", ""));
+}
+
 /**
  * Grounding check for one commentary line: every number in the line must
  * exist in the current ball's facts (including scoreRuns/scoreWickets) or
@@ -120,8 +126,8 @@ export function lineIsGrounded(
     if (typeof value === "number" && Number.isFinite(value)) {
       allowed.add(value);
     } else if (typeof value === "string") {
-      for (const m of value.matchAll(/\d+(?:\.\d+)?/g)) {
-        allowed.add(Number(m[0]));
+      for (const m of value.matchAll(NUMBER_TOKEN_RE)) {
+        allowed.add(parseNumberToken(m[0]));
       }
     } else if (value && typeof value === "object") {
       for (const v of Object.values(value as Record<string, unknown>)) {
@@ -133,8 +139,8 @@ export function lineIsGrounded(
   collect(ballFacts(ball));
   for (const prev of previousBalls) collect(ballFacts(prev));
 
-  for (const m of line.matchAll(/\d+(?:\.\d+)?/g)) {
-    const n = Number(m[0]);
+  for (const m of line.matchAll(NUMBER_TOKEN_RE)) {
+    const n = parseNumberToken(m[0]);
     if (!allowed.has(n)) return false;
   }
   return true;
@@ -351,14 +357,18 @@ export function createCommentaryGenerator(
     const timeoutMs = resolveTimeoutMs(config.timeoutMs);
     const fetchFn = config.fetchFn ?? fetch;
 
-    const useOpenRouter =
-      (provider === "openrouter" && Boolean(openrouterApiKey)) ||
-      (provider === "" && !geminiApiKey && Boolean(openrouterApiKey));
-    const useGemini =
-      (provider === "gemini" && Boolean(geminiApiKey)) ||
-      (provider === "" && Boolean(geminiApiKey));
+    let selectedProvider: "gemini" | "openrouter" | null = null;
+    if (provider === "gemini") {
+      selectedProvider = geminiApiKey ? "gemini" : openrouterApiKey ? "openrouter" : null;
+    } else if (provider === "openrouter") {
+      selectedProvider = openrouterApiKey ? "openrouter" : geminiApiKey ? "gemini" : null;
+    } else if (geminiApiKey) {
+      selectedProvider = "gemini";
+    } else if (openrouterApiKey) {
+      selectedProvider = "openrouter";
+    }
 
-    if (!useGemini && !useOpenRouter) {
+    if (!selectedProvider) {
       return fallback;
     }
 
@@ -370,7 +380,7 @@ export function createCommentaryGenerator(
     return acquireSlot(async () => {
       try {
         const raw = await withTimeout(
-          useGemini
+          selectedProvider === "gemini"
             ? callGemini(userPayload, geminiApiKey, geminiModel, timeoutMs, fetchFn)
             : callOpenRouter(
                 userPayload,

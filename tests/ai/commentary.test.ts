@@ -90,7 +90,9 @@ describe("BS-M5: grounded fallback templates", () => {
     const dot4: BallCommentaryInput = { ...sampleBall, seq: 4, runsOffBat: 0, totalRuns: 0 };
     const dot5: BallCommentaryInput = { ...sampleBall, seq: 5, runsOffBat: 0, totalRuns: 0 };
 
-    expect(buildFallbackCommentary(dot3, [dot1, dot2])).toContain("Two dots in a row");
+    expect(buildFallbackCommentary(dot2, [dot1])).toContain("Two dots in a row");
+    expect(buildFallbackCommentary(dot3, [dot1, dot2])).toContain("Three dots in a row");
+    expect(buildFallbackCommentary(dot4, [dot1, dot2, dot3])).toContain("Pressure building");
     expect(buildFallbackCommentary(dot5, [dot1, dot2, dot3, dot4])).toContain("Pressure building");
 
     const four1: BallCommentaryInput = { ...sampleBall, seq: 6, runsOffBat: 4, totalRuns: 4 };
@@ -149,6 +151,12 @@ describe("M6 commentary helpers: outcomeKey, parseAiOutcomes, cleanLine, lineIsG
     const prev: BallCommentaryInput = { ...sampleBall, seq: 0, runsOffBat: 5, totalRuns: 5 };
     expect(lineIsGrounded("After the 5 last ball, FOUR!", sampleBall, [prev])).toBe(true);
     expect(lineIsGrounded("After the 5 last ball, FOUR!", sampleBall, [])).toBe(false);
+
+    // Formatted thousands-separated numbers are checked as complete values
+    expect(lineIsGrounded("Kohli brings up 1,000 runs!", sampleBall)).toBe(false);
+    expect(
+      lineIsGrounded("Kohli brings up 1,000 runs!", { ...sampleBall, scoreRuns: 1000 }),
+    ).toBe(true);
   });
 });
 
@@ -343,6 +351,48 @@ describe("BS-M5 / M6: createCommentaryGenerator", () => {
       commentary: "Kohli punches Bumrah for FOUR.",
       source: "llm",
     });
+  });
+
+  it("falls back to the other configured provider when preferred key is absent", async () => {
+    const openrouterFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        choices: [{ message: { content: "OpenRouter fallback line." } }],
+      }),
+    }) as unknown as typeof fetch;
+
+    const geminiPreferred = createCommentaryGenerator({
+      provider: "gemini",
+      geminiApiKey: "",
+      openrouterApiKey: "or-key",
+      aiOutcomes: "all",
+      fetchFn: openrouterFetch,
+    });
+    expect(await geminiPreferred(sampleBall)).toEqual({
+      commentary: "OpenRouter fallback line.",
+      source: "llm",
+    });
+    expect(openrouterFetch).toHaveBeenCalledTimes(1);
+
+    const geminiFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ text: "Gemini fallback line." }] } }],
+      }),
+    }) as unknown as typeof fetch;
+
+    const openrouterPreferred = createCommentaryGenerator({
+      provider: "openrouter",
+      openrouterApiKey: "",
+      geminiApiKey: "gem-key",
+      aiOutcomes: "all",
+      fetchFn: geminiFetch,
+    });
+    expect(await openrouterPreferred(sampleBall)).toEqual({
+      commentary: "Gemini fallback line.",
+      source: "llm",
+    });
+    expect(geminiFetch).toHaveBeenCalledTimes(1);
   });
 
   it("drops overflow calls to fallback immediately when queue is full", async () => {
