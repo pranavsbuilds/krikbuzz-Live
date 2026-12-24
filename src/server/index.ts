@@ -6,7 +6,10 @@ import {
   matchesRouter,
   type MatchStore,
 } from "./modules/matches/index.js";
-import { predictionsRouter } from "./modules/predictions/index.js";
+import {
+  createPredictionsRouter,
+  predictionsRouter,
+} from "./modules/predictions/index.js";
 import { chatRouter } from "./modules/chat/index.js";
 import { aiRouter } from "./modules/ai/index.js";
 import {
@@ -38,7 +41,16 @@ export function createApp(deps?: AppDependencies): Express {
     "/api/matches",
     deps?.store ? createMatchesRouter(deps.store, deps.onActivity) : matchesRouter,
   );
-  app.use("/api/matches", predictionsRouter);
+  app.use(
+    "/api/matches",
+    deps?.store
+      ? createPredictionsRouter({
+          store: deps.store,
+          mutex: deps.simulatorService?.getMutex(),
+          onActivity: deps.onActivity,
+        })
+      : predictionsRouter,
+  );
   app.use("/api/matches", chatRouter);
   app.use("/api/matches", aiRouter);
   app.use(

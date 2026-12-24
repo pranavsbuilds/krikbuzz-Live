@@ -60,6 +60,7 @@ export interface SimulatorServiceOptions {
   hooks?: SimulatorHooks;
   rng?: RngFn;
   retentionCount?: number;
+  mutex?: KeyedMutex;
 }
 
 export interface StepMatchResult {
@@ -80,7 +81,7 @@ export interface StepMatchResult {
 }
 
 export class SimulatorService {
-  private readonly mutex = new KeyedMutex();
+  private readonly mutex: KeyedMutex;
   private readonly store: MatchStore;
   private readonly broadcast: BroadcastFn;
   private readonly commentaryGenerator: CommentaryGenerator;
@@ -90,6 +91,7 @@ export class SimulatorService {
   private pendingCommentary = new Set<Promise<void>>();
 
   constructor(options: SimulatorServiceOptions) {
+    this.mutex = options.mutex ?? new KeyedMutex();
     this.store = options.store;
     this.broadcast = options.broadcast;
     this.commentaryGenerator =
@@ -98,6 +100,10 @@ export class SimulatorService {
     this.rng = options.rng ?? Math.random;
     this.retentionCount =
       options.retentionCount ?? Number(process.env.BALL_RETENTION_COUNT ?? 5000);
+  }
+
+  getMutex(): KeyedMutex {
+    return this.mutex;
   }
 
   /**
