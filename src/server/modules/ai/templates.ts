@@ -45,7 +45,7 @@ const VARIANTS: Record<CommentaryOutcomeKey, string[]> = {
   dot: [
     "{over} Dot ball, {bowler} keeps {batter} quiet {score}.",
     "{over} {bowler} to {batter}, no run {score}.",
-    "{over} Dot ball. Tight from {bowler}, {batter} defends {score}.",
+    "{over} Dot ball from {bowler} to {batter}, no runs scored {score}.",
   ],
   single: [
     "{over} {batter} taps a single off {bowler} {score}.",
@@ -73,13 +73,13 @@ const VARIANTS: Record<CommentaryOutcomeKey, string[]> = {
     "{over} Big hit! SIX for {batter} off {bowler} {score}.",
   ],
   wide: [
-    "{over} Wide ball from {bowler}, {total} extra run {score}.",
-    "{over} Wide ball called off {bowler}, {total} extra run {score}.",
-    "{over} {bowler} strays wide, {total} extra run {score}.",
+    "{over} Wide ball from {bowler}, {total} extra {runWord} {score}.",
+    "{over} Wide ball called off {bowler}, {total} extra {runWord} {score}.",
+    "{over} {bowler} strays wide, {total} extra {runWord} {score}.",
   ],
   no_ball: [
-    "{over} No ball by {bowler}{batNote}, {total} runs added {score}.",
-    "{over} No ball! {bowler} oversteps{batNote}, {total} runs added {score}.",
+    "{over} No ball by {bowler}{batNote}, {total} {runWord} added {score}.",
+    "{over} No ball! {bowler} oversteps{batNote}, {total} {runWord} added {score}.",
   ],
   wicket: [
     "{over} WICKET! {batter} is {how} Off {bowler} {score}.",
@@ -88,7 +88,7 @@ const VARIANTS: Record<CommentaryOutcomeKey, string[]> = {
   ],
   other: [
     "{over} {batter} scores {total} off {bowler} {score}.",
-    "{over} {bowler} to {batter}, {total} run(s) added {score}.",
+    "{over} {bowler} to {batter}, {total} {runWord} added {score}.",
   ],
 };
 
@@ -188,6 +188,7 @@ export function buildFallbackCommentary(
   const variants = VARIANTS[key] ?? VARIANTS.other;
   const template = variants[Math.abs(ball.seq) % variants.length]!;
   const scoreTag = `(${ball.scoreRuns}/${ball.scoreWickets})`;
+  const runWord = ball.totalRuns === 1 ? "run" : "runs";
   const how = ball.dismissalType ? DISMISSAL_PHRASE[ball.dismissalType] : "out!";
   const batNote =
     ball.runsOffBat > 0
@@ -200,6 +201,7 @@ export function buildFallbackCommentary(
     .replaceAll("{bowler}", ball.bowlerName)
     .replaceAll("{score}", scoreTag)
     .replaceAll("{total}", String(ball.totalRuns))
+    .replaceAll("{runWord}", runWord)
     .replaceAll("{how}", how)
     .replaceAll("{batNote}", batNote);
 }

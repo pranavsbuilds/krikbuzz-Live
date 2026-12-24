@@ -146,11 +146,19 @@ export function lineIsGrounded(
   return true;
 }
 
+function firstNonEmptyEnv(...names: string[]): string {
+  for (const name of names) {
+    const val = process.env[name]?.trim();
+    if (val) return val;
+  }
+  return "";
+}
+
 function resolveTimeoutMs(configTimeoutMs?: number): number {
   if (configTimeoutMs !== undefined && Number.isFinite(configTimeoutMs) && configTimeoutMs > 0) {
     return configTimeoutMs;
   }
-  const envRaw = process.env.COMMENTARY_TIMEOUT_MS ?? process.env.AI_TIMEOUT_MS;
+  const envRaw = firstNonEmptyEnv("COMMENTARY_TIMEOUT_MS", "AI_TIMEOUT_MS");
   if (envRaw) {
     const parsed = Number(envRaw);
     if (Number.isFinite(parsed) && parsed > 0) return parsed;
@@ -291,10 +299,15 @@ export function createCommentaryGenerator(
     return snapshot;
   };
 
-  const acquireSlot = (run: () => Promise<CommentaryResult>, fallback: CommentaryResult): Promise<CommentaryResult> => {
+  const acquireSlot = (
+    run: (remainingMs: number) => Promise<CommentaryResult>,
+    fallback: CommentaryResult,
+    timeoutMs: number,
+  ): Promise<CommentaryResult> => {
+    const deadline = Date.now() + timeoutMs;
     if (inFlight < maxConcurrent) {
       inFlight += 1;
-      return run().finally(() => {
+      return run(timeoutMs).finally(() => {
         inFlight -= 1;
         drain();
       });
@@ -303,15 +316,38 @@ export function createCommentaryGenerator(
       return Promise.resolve(fallback);
     }
     return new Promise<CommentaryResult>((resolve) => {
-      queue.push(() => {
-        void run()
+      let settled = false;
+      const start = () => {
+        if (settled) {
+          inFlight -= 1;
+          drain();
+          return;
+        }
+        settled = true;
+        clearTimeout(waitTimer);
+        const remainingMs = deadline - Date.now();
+        if (remainingMs <= 0) {
+          resolve(fallback);
+          inFlight -= 1;
+          drain();
+          return;
+        }
+        void run(remainingMs)
           .then(resolve)
           .catch(() => resolve(fallback))
           .finally(() => {
             inFlight -= 1;
             drain();
           });
-      });
+      };
+      const waitTimer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        const idx = queue.indexOf(start);
+        if (idx !== -1) queue.splice(idx, 1);
+        resolve(fallback);
+      }, timeoutMs);
+      queue.push(start);
     });
   };
 
@@ -329,30 +365,27 @@ export function createCommentaryGenerator(
     }
 
     const provider = (
-      config.provider ??
-      process.env.AI_PROVIDER ??
-      process.env.API_PROVIDER ??
-      ""
+      config.provider !== undefined
+        ? config.provider
+        : firstNonEmptyEnv("AI_PROVIDER", "API_PROVIDER")
     )
       .trim()
       .toLowerCase();
     const geminiApiKey = (
-      config.geminiApiKey ??
-      process.env.GEMINI_API_KEY ??
-      process.env.GEMINI_KEY ??
-      ""
+      config.geminiApiKey !== undefined
+        ? config.geminiApiKey
+        : firstNonEmptyEnv("GEMINI_API_KEY", "GEMINI_KEY")
     ).trim();
     const openrouterApiKey = (
-      config.openrouterApiKey ??
-      process.env.OPENROUTER_API_KEY ??
-      process.env.OPENROUTER_KEY ??
-      ""
+      config.openrouterApiKey !== undefined
+        ? config.openrouterApiKey
+        : firstNonEmptyEnv("OPENROUTER_API_KEY", "OPENROUTER_KEY")
     ).trim();
     const geminiModel =
-      config.geminiModel ?? process.env.GEMINI_MODEL ?? "gemini-2.0-flash";
+      config.geminiModel?.trim() || firstNonEmptyEnv("GEMINI_MODEL") || "gemini-2.0-flash";
     const openrouterModel =
-      config.openrouterModel ??
-      process.env.OPENROUTER_MODEL ??
+      config.openrouterModel?.trim() ||
+      firstNonEmptyEnv("OPENROUTER_MODEL") ||
       "google/gemini-2.0-flash-001";
     const timeoutMs = resolveTimeoutMs(config.timeoutMs);
     const fetchFn = config.fetchFn ?? fetch;
@@ -377,29 +410,33 @@ export function createCommentaryGenerator(
       previousBalls: previous.map(ballFacts),
     });
 
-    return acquireSlot(async () => {
-      try {
-        const raw = await withTimeout(
-          selectedProvider === "gemini"
-            ? callGemini(userPayload, geminiApiKey, geminiModel, timeoutMs, fetchFn)
-            : callOpenRouter(
-                userPayload,
-                openrouterApiKey,
-                openrouterModel,
-                timeoutMs,
-                fetchFn,
-              ),
-          timeoutMs,
-        );
-        const cleaned = cleanLine(raw);
-        if (cleaned && lineIsGrounded(cleaned, ball, previous)) {
-          return { commentary: cleaned, source: "llm" };
+    return acquireSlot(
+      async (remainingMs) => {
+        try {
+          const raw = await withTimeout(
+            selectedProvider === "gemini"
+              ? callGemini(userPayload, geminiApiKey, geminiModel, remainingMs, fetchFn)
+              : callOpenRouter(
+                  userPayload,
+                  openrouterApiKey,
+                  openrouterModel,
+                  remainingMs,
+                  fetchFn,
+                ),
+            remainingMs,
+          );
+          const cleaned = cleanLine(raw);
+          if (cleaned && lineIsGrounded(cleaned, ball, previous)) {
+            return { commentary: cleaned, source: "llm" };
+          }
+        } catch {
+          // Never throw on AI errors or timeouts; degrade cleanly to grounded template.
         }
-      } catch {
-        // Never throw on AI errors or timeouts; degrade cleanly to grounded template.
-      }
-      return fallback;
-    }, fallback);
+        return fallback;
+      },
+      fallback,
+      timeoutMs,
+    );
   };
 }
 

@@ -45,24 +45,44 @@ describe("BS-M5: grounded fallback templates", () => {
     expect(buildFallbackCommentary({ ...sampleBall, runsOffBat: 6, totalRuns: 6 })).toContain(
       "SIX!",
     );
-    expect(
-      buildFallbackCommentary({
-        ...sampleBall,
-        runsOffBat: 0,
-        extrasType: "wide",
-        extrasRuns: 1,
-        totalRuns: 1,
-      }),
-    ).toContain("Wide ball");
-    expect(
-      buildFallbackCommentary({
-        ...sampleBall,
-        runsOffBat: 1,
-        extrasType: "no_ball",
-        extrasRuns: 1,
-        totalRuns: 2,
-      }),
-    ).toContain("No ball");
+    const wide1 = buildFallbackCommentary({
+      ...sampleBall,
+      runsOffBat: 0,
+      extrasType: "wide",
+      extrasRuns: 1,
+      totalRuns: 1,
+    });
+    expect(wide1).toContain("Wide ball");
+    expect(wide1).toContain("1 extra run ");
+
+    const wide2 = buildFallbackCommentary({
+      ...sampleBall,
+      runsOffBat: 0,
+      extrasType: "wide",
+      extrasRuns: 2,
+      totalRuns: 2,
+    });
+    expect(wide2).toContain("2 extra runs ");
+
+    const noBall1 = buildFallbackCommentary({
+      ...sampleBall,
+      runsOffBat: 0,
+      extrasType: "no_ball",
+      extrasRuns: 1,
+      totalRuns: 1,
+    });
+    expect(noBall1).toContain("No ball");
+    expect(noBall1).toContain("1 run added");
+
+    const noBall2 = buildFallbackCommentary({
+      ...sampleBall,
+      runsOffBat: 1,
+      extrasType: "no_ball",
+      extrasRuns: 1,
+      totalRuns: 2,
+    });
+    expect(noBall2).toContain("No ball");
+    expect(noBall2).toContain("2 runs added");
 
     for (const d of ["bowled", "caught", "lbw", "run_out"] as const) {
       const line = buildFallbackCommentary({
@@ -438,6 +458,79 @@ describe("BS-M5 / M6: createCommentaryGenerator", () => {
     expect(firstRes.source).toBe("llm");
   });
 
+  it("enforces timeoutMs across queue wait as well as provider execution", async () => {
+    vi.useFakeTimers();
+    try {
+      // 1. Expired queue deadline: queued call never invokes fetchFn when slot frees at t=40
+      const stuckFetch = vi.fn(
+        () => new Promise<Response>(() => {}),
+      ) as unknown as typeof fetch;
+
+      const expiredGen = createCommentaryGenerator({
+        provider: "gemini",
+        geminiApiKey: "test-key",
+        aiOutcomes: ["wicket"],
+        maxConcurrent: 1,
+        maxQueue: 5,
+        timeoutMs: 40,
+        fetchFn: stuckFetch,
+      });
+
+      const wicketBall: BallCommentaryInput = {
+        ...sampleBall,
+        runsOffBat: 0,
+        totalRuns: 0,
+        isWicket: true,
+        dismissalType: "bowled",
+      };
+
+      const firstP = expiredGen({ ...wicketBall, seq: 1 });
+      const queuedP = expiredGen({ ...wicketBall, seq: 2 });
+
+      await vi.advanceTimersByTimeAsync(40);
+      expect((await firstP).source).toBe("fallback");
+      expect((await queuedP).source).toBe("fallback");
+      expect(stuckFetch).toHaveBeenCalledTimes(1);
+
+      // 2. Early slot release: queued call uses remaining budget (40 - 15 = 25ms)
+      let callIndex = 0;
+      const timedFetch = vi.fn(() => {
+        const idx = ++callIndex;
+        return new Promise((resolve) => {
+          const delay = idx === 1 ? 15 : 10;
+          setTimeout(() => {
+            resolve({
+              ok: true,
+              json: async () => ({
+                candidates: [{ content: { parts: [{ text: `WICKET! Call ${idx}!` }] } }],
+              }),
+            });
+          }, delay);
+        });
+      }) as unknown as typeof fetch;
+
+      const sharedGen = createCommentaryGenerator({
+        provider: "gemini",
+        geminiApiKey: "test-key",
+        aiOutcomes: ["wicket"],
+        maxConcurrent: 1,
+        maxQueue: 5,
+        timeoutMs: 40,
+        fetchFn: timedFetch,
+      });
+
+      const p1 = sharedGen({ ...wicketBall, seq: 1 });
+      const p2 = sharedGen({ ...wicketBall, seq: 2 });
+
+      await vi.advanceTimersByTimeAsync(25);
+      expect(await p1).toEqual({ commentary: "WICKET! Call 1!", source: "llm" });
+      expect(await p2).toEqual({ commentary: "WICKET! Call 2!", source: "llm" });
+      expect(timedFetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("falls back cleanly on HTTP 500, malformed JSON, and timeout", async () => {
     // HTTP 500
     const errGen = createCommentaryGenerator({
@@ -481,5 +574,58 @@ describe("BS-M5 / M6: createCommentaryGenerator", () => {
     const res = await timeoutGen(sampleBall);
     expect(res.source).toBe("fallback");
     expect(performance.now() - t0).toBeLessThan(500);
+  });
+
+  it("resolves env aliases when canonical env vars are empty while preserving explicit config overrides", async () => {
+    const prevEnv = {
+      AI_PROVIDER: process.env.AI_PROVIDER,
+      API_PROVIDER: process.env.API_PROVIDER,
+      GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+      GEMINI_KEY: process.env.GEMINI_KEY,
+      OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
+      OPENROUTER_KEY: process.env.OPENROUTER_KEY,
+    };
+
+    try {
+      process.env.AI_PROVIDER = "   ";
+      process.env.API_PROVIDER = "gemini";
+      process.env.GEMINI_API_KEY = "";
+      process.env.GEMINI_KEY = "alias-gem-key";
+      process.env.OPENROUTER_API_KEY = "";
+      process.env.OPENROUTER_KEY = "alias-or-key";
+
+      const geminiFetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          candidates: [{ content: { parts: [{ text: "Alias Gemini commentary." }] } }],
+        }),
+      }) as unknown as typeof fetch;
+
+      const envAliasGen = createCommentaryGenerator({
+        aiOutcomes: "all",
+        fetchFn: geminiFetch,
+      });
+      expect(await envAliasGen(sampleBall)).toEqual({
+        commentary: "Alias Gemini commentary.",
+        source: "llm",
+      });
+      expect(geminiFetch).toHaveBeenCalledTimes(1);
+
+      // Explicit empty config overrides must still disable the provider even when env aliases exist
+      const disabledGen = createCommentaryGenerator({
+        provider: "gemini",
+        geminiApiKey: "",
+        openrouterApiKey: "",
+        aiOutcomes: "all",
+        fetchFn: geminiFetch,
+      });
+      expect((await disabledGen(sampleBall)).source).toBe("fallback");
+      expect(geminiFetch).toHaveBeenCalledTimes(1);
+    } finally {
+      for (const [k, v] of Object.entries(prevEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
   });
 });
