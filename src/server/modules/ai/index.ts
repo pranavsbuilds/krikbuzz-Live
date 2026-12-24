@@ -5,12 +5,23 @@ export const aiRouter = Router();
 
 export {
   buildFallbackCommentary,
+  outcomeKey,
   type BallCommentaryInput,
+  type CommentaryOutcomeKey,
 } from "./templates.js";
 
 export {
+  DEFAULT_AI_OUTCOMES,
+  DEFAULT_COMMENTARY_TIMEOUT_MS,
+  DEFAULT_CONTEXT_SIZE,
+  DEFAULT_MAX_CONCURRENT,
+  DEFAULT_MAX_QUEUE,
+  ballFacts,
+  cleanLine,
   createCommentaryGenerator,
   generateBallCommentary,
+  lineIsGrounded,
+  parseAiOutcomes,
   type CommentaryGenerator,
   type CommentaryGeneratorConfig,
   type CommentaryResult,

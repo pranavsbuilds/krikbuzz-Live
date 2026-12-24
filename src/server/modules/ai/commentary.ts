@@ -1,5 +1,9 @@
 import type { CommentarySource } from "../matches/types.js";
-import { buildFallbackCommentary, type BallCommentaryInput } from "./templates.js";
+import {
+  buildFallbackCommentary,
+  outcomeKey,
+  type BallCommentaryInput,
+} from "./templates.js";
 
 export interface CommentaryResult {
   commentary: string;
@@ -12,7 +16,16 @@ export interface CommentaryGeneratorConfig {
   geminiModel?: string;
   openrouterApiKey?: string;
   openrouterModel?: string;
+  /** Hard time limit (ms) for one AI commentary call. Default 1500 ms. */
   timeoutMs?: number;
+  /** Outcome keys sent to the AI. Default: ["wicket", "no_ball"]. Pass "all" to send every ball. */
+  aiOutcomes?: string[] | "all";
+  /** Maximum concurrent in-flight AI requests. Default 2. */
+  maxConcurrent?: number;
+  /** Maximum queued AI requests before falling back immediately to templates. Default 20. */
+  maxQueue?: number;
+  /** Earlier same-innings balls kept per (matchId, cycle, innings) for streak context. Default 4. */
+  contextSize?: number;
   fetchFn?: typeof fetch;
 }
 
@@ -20,13 +33,49 @@ export type CommentaryGenerator = (
   ball: BallCommentaryInput,
 ) => Promise<CommentaryResult>;
 
-function sanitizeSingleLine(text: string): string {
-  const oneLine = text.replace(/\s+/g, " ").replace(/^["']|["']$/g, "").trim();
-  return oneLine.slice(0, 180);
+export const DEFAULT_AI_OUTCOMES = ["wicket", "no_ball"] as const;
+export const DEFAULT_COMMENTARY_TIMEOUT_MS = 1500;
+export const DEFAULT_MAX_CONCURRENT = 2;
+export const DEFAULT_MAX_QUEUE = 20;
+export const DEFAULT_CONTEXT_SIZE = 4;
+
+const COMMENTARY_SYSTEM =
+  "You are a live cricket commentator with a crisp, punchy broadcast style. " +
+  "Write one short line for the new ball, at most 18 words. " +
+  'You get the new ball in "ball" and a few earlier same-innings balls in "previousBalls" (oldest first). ' +
+  "When it fits, add colour from the context: streaks, back-to-back boundaries, a wicket after a big hit, pressure after dots. " +
+  "Use ONLY facts in ball and previousBalls (including scoreRuns/scoreWickets and dismissalType when present). " +
+  "Do not invent names, shots, fielders, speeds or events. " +
+  "Do not add up runs and do not state any number, total or average that is not already in ball or previousBalls. " +
+  "No emojis. Output only the line, with no quotes and no extra text.";
+
+function normalizeOutcomeToken(token: string): string {
+  const lower = token.trim().toLowerCase();
+  if (lower === "noball") return "no_ball";
+  return lower;
 }
 
-function buildPrompt(ball: BallCommentaryInput): string {
-  const fact = JSON.stringify({
+export function parseAiOutcomes(raw?: string | string[] | "all"): Set<string> | "all" {
+  if (raw === "all") return "all";
+  if (Array.isArray(raw)) {
+    const tokens = raw.map(normalizeOutcomeToken).filter(Boolean);
+    if (tokens.includes("all")) return "all";
+    return new Set(tokens);
+  }
+  const source = typeof raw === "string" ? raw : process.env.COMMENTARY_AI_OUTCOMES;
+  if (source === undefined || source.trim() === "") {
+    return new Set(DEFAULT_AI_OUTCOMES);
+  }
+  const tokens = source.split(",").map(normalizeOutcomeToken).filter(Boolean);
+  if (tokens.includes("all")) return "all";
+  return new Set(tokens);
+}
+
+/** Only structured ball facts exposed to the AI model and allowed by the number grounder. */
+export function ballFacts(ball: BallCommentaryInput): Record<string, unknown> {
+  return {
+    seq: ball.seq,
+    innings: ball.innings,
     over: ball.overLabel,
     batter: ball.batterName,
     bowler: ball.bowlerName,
@@ -36,18 +85,103 @@ function buildPrompt(ball: BallCommentaryInput): string {
     totalRuns: ball.totalRuns,
     isWicket: ball.isWicket,
     dismissalType: ball.dismissalType,
-    score: `${ball.scoreRuns}/${ball.scoreWickets}`,
-  });
+    scoreRuns: ball.scoreRuns,
+    scoreWickets: ball.scoreWickets,
+  };
+}
 
-  return [
-    "Write exactly ONE crisp line of cricket commentary (max 20 words).",
-    "Use ONLY the facts in the JSON below. Never invent player stats, previous balls, or fielders.",
-    `Ball facts: ${fact}`,
-  ].join("\n");
+/**
+ * Sanitizes an LLM output down to a single safe broadcast line.
+ * Rejects empty lines, lines > 200 chars, > 30 words, or "unanswerable" refusals.
+ */
+export function cleanLine(raw: string | null): string | null {
+  if (!raw) return null;
+  const firstLine = raw.trim().split(/\r?\n/)[0] ?? "";
+  const line = firstLine.replace(/^["'`*_\s]+|["'`*_\s]+$/g, "").trim();
+  if (!line) return null;
+  if (line.length > 200) return null;
+  if (line.split(/\s+/).length > 30) return null;
+  if (/unanswerable/i.test(line)) return null;
+  return line;
+}
+
+const NUMBER_TOKEN_RE = /\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g;
+
+function parseNumberToken(token: string): number {
+  return Number(token.replaceAll(",", ""));
+}
+
+/**
+ * Grounding check for one commentary line: every number in the line must
+ * exist in the current ball's facts (including scoreRuns/scoreWickets) or
+ * in one of the earlier same-innings balls given as context.
+ */
+export function lineIsGrounded(
+  line: string,
+  ball: BallCommentaryInput,
+  previousBalls: BallCommentaryInput[] = [],
+): boolean {
+  const allowed = new Set<number>();
+  const collect = (value: unknown): void => {
+    if (typeof value === "number" && Number.isFinite(value)) {
+      allowed.add(value);
+    } else if (typeof value === "string") {
+      for (const m of value.matchAll(NUMBER_TOKEN_RE)) {
+        allowed.add(parseNumberToken(m[0]));
+      }
+    } else if (value && typeof value === "object") {
+      for (const v of Object.values(value as Record<string, unknown>)) {
+        collect(v);
+      }
+    }
+  };
+
+  collect(ballFacts(ball));
+  for (const prev of previousBalls) collect(ballFacts(prev));
+
+  for (const m of line.matchAll(NUMBER_TOKEN_RE)) {
+    const n = parseNumberToken(m[0]);
+    if (!allowed.has(n)) return false;
+  }
+  return true;
+}
+
+function firstNonEmptyEnv(...names: string[]): string {
+  for (const name of names) {
+    const val = process.env[name]?.trim();
+    if (val) return val;
+  }
+  return "";
+}
+
+function resolveTimeoutMs(configTimeoutMs?: number): number {
+  if (configTimeoutMs !== undefined && Number.isFinite(configTimeoutMs) && configTimeoutMs > 0) {
+    return configTimeoutMs;
+  }
+  const envRaw = firstNonEmptyEnv("COMMENTARY_TIMEOUT_MS", "AI_TIMEOUT_MS");
+  if (envRaw) {
+    const parsed = Number(envRaw);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return DEFAULT_COMMENTARY_TIMEOUT_MS;
+}
+
+async function withTimeout<T>(promise: Promise<T | null>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), ms);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
 }
 
 async function callGemini(
-  prompt: string,
+  userPayload: string,
   apiKey: string,
   model: string,
   timeoutMs: number,
@@ -61,8 +195,9 @@ async function callGemini(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: { maxOutputTokens: 48, temperature: 0.4 },
+      systemInstruction: { parts: [{ text: COMMENTARY_SYSTEM }] },
+      contents: [{ role: "user", parts: [{ text: userPayload }] }],
+      generationConfig: { maxOutputTokens: 48, temperature: 0.3 },
     }),
     signal: AbortSignal.timeout(timeoutMs),
   });
@@ -71,14 +206,17 @@ async function callGemini(
   const data = (await res.json()) as {
     candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
   };
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-  return typeof text === "string" && text.trim().length > 0
-    ? sanitizeSingleLine(text)
-    : null;
+  const parts = data.candidates?.[0]?.content?.parts;
+  if (!Array.isArray(parts)) return null;
+  const text = parts
+    .map((p) => (typeof p?.text === "string" ? p.text : ""))
+    .join("")
+    .trim();
+  return text.length > 0 ? text : null;
 }
 
 async function callOpenRouter(
-  prompt: string,
+  userPayload: string,
   apiKey: string,
   model: string,
   timeoutMs: number,
@@ -92,9 +230,12 @@ async function callOpenRouter(
     },
     body: JSON.stringify({
       model,
-      messages: [{ role: "user", content: prompt }],
+      messages: [
+        { role: "system", content: COMMENTARY_SYSTEM },
+        { role: "user", content: userPayload },
+      ],
       max_tokens: 48,
-      temperature: 0.4,
+      temperature: 0.3,
     }),
     signal: AbortSignal.timeout(timeoutMs),
   });
@@ -104,76 +245,198 @@ async function callOpenRouter(
     choices?: Array<{ message?: { content?: string } }>;
   };
   const text = data.choices?.[0]?.message?.content;
-  return typeof text === "string" && text.trim().length > 0
-    ? sanitizeSingleLine(text)
-    : null;
+  return typeof text === "string" && text.trim().length > 0 ? text : null;
+}
+
+interface ActiveContext {
+  scopeKey: string;
+  balls: BallCommentaryInput[];
 }
 
 /**
- * Creates a non-throwing async ball commentary generator.
- * Falls back immediately to grounded template commentary if API key is missing,
- * request times out, provider returns non-2xx, or JSON is malformed.
+ * Creates a non-throwing async ball commentary generator with:
+ * - Selective AI routing (default: wicket, no_ball; common balls use templates)
+ * - Per-(matchId, cycle, innings) rolling context buffer (default 4 balls)
+ * - Multi-variant + streak-aware grounded templates
+ * - Bounded concurrency queue (maxConcurrent=2, maxQueue=20)
+ * - Hard timeout (default 1500 ms) and programmatic number-grounding verification
  */
 export function createCommentaryGenerator(
   config: CommentaryGeneratorConfig = {},
 ): CommentaryGenerator {
-  return async (ball: BallCommentaryInput): Promise<CommentaryResult> => {
-    const provider = (
-      config.provider ??
-      process.env.AI_PROVIDER ??
-      "gemini"
-    ).toLowerCase();
-    const geminiApiKey = config.geminiApiKey ?? process.env.GEMINI_API_KEY?.trim();
-    const openrouterApiKey =
-      config.openrouterApiKey ?? process.env.OPENROUTER_API_KEY?.trim();
-    const geminiModel =
-      config.geminiModel ?? process.env.GEMINI_MODEL ?? "gemini-2.0-flash";
-    const openrouterModel =
-      config.openrouterModel ??
-      process.env.OPENROUTER_MODEL ??
-      "google/gemini-2.0-flash-001";
-    const timeoutMs =
-      config.timeoutMs ?? Number(process.env.AI_TIMEOUT_MS || 4000);
-    const fetchFn = config.fetchFn ?? fetch;
+  const maxConcurrent = Math.max(1, config.maxConcurrent ?? DEFAULT_MAX_CONCURRENT);
+  const maxQueue = Math.max(0, config.maxQueue ?? DEFAULT_MAX_QUEUE);
+  const contextSize = Math.max(0, config.contextSize ?? DEFAULT_CONTEXT_SIZE);
 
-    const fallback = (): CommentaryResult => ({
-      commentary: buildFallbackCommentary(ball),
-      source: "fallback",
+  // Keyed by matchId; when (cycle, innings) changes, the buffer resets automatically
+  // so streaks never bleed across innings/rollovers and memory stays bounded per match.
+  const contexts = new Map<string, ActiveContext>();
+  let inFlight = 0;
+  const queue: Array<() => void> = [];
+
+  const drain = (): void => {
+    while (inFlight < maxConcurrent && queue.length > 0) {
+      const start = queue.shift()!;
+      inFlight += 1;
+      start();
+    }
+  };
+
+  const snapshotAndRemember = (ball: BallCommentaryInput): BallCommentaryInput[] => {
+    if (contextSize === 0) return [];
+    const matchKey = ball.matchId ?? "__default__";
+    const scopeKey = `${ball.cycle ?? 0}:${ball.innings}`;
+    let entry = contexts.get(matchKey);
+    if (!entry || entry.scopeKey !== scopeKey) {
+      entry = { scopeKey, balls: [] };
+      contexts.set(matchKey, entry);
+    }
+    const snapshot = entry.balls.slice(-contextSize);
+    entry.balls.push(ball);
+    if (entry.balls.length > contextSize) {
+      entry.balls.splice(0, entry.balls.length - contextSize);
+    }
+    return snapshot;
+  };
+
+  const acquireSlot = (
+    run: (remainingMs: number) => Promise<CommentaryResult>,
+    fallback: CommentaryResult,
+    timeoutMs: number,
+  ): Promise<CommentaryResult> => {
+    const deadline = Date.now() + timeoutMs;
+    if (inFlight < maxConcurrent) {
+      inFlight += 1;
+      return run(timeoutMs).finally(() => {
+        inFlight -= 1;
+        drain();
+      });
+    }
+    if (queue.length >= maxQueue) {
+      return Promise.resolve(fallback);
+    }
+    return new Promise<CommentaryResult>((resolve) => {
+      let settled = false;
+      const start = () => {
+        if (settled) {
+          inFlight -= 1;
+          drain();
+          return;
+        }
+        settled = true;
+        clearTimeout(waitTimer);
+        const remainingMs = deadline - Date.now();
+        if (remainingMs <= 0) {
+          resolve(fallback);
+          inFlight -= 1;
+          drain();
+          return;
+        }
+        void run(remainingMs)
+          .then(resolve)
+          .catch(() => resolve(fallback))
+          .finally(() => {
+            inFlight -= 1;
+            drain();
+          });
+      };
+      const waitTimer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        const idx = queue.indexOf(start);
+        if (idx !== -1) queue.splice(idx, 1);
+        resolve(fallback);
+      }, timeoutMs);
+      queue.push(start);
     });
+  };
 
-    const prompt = buildPrompt(ball);
+  return async (ball: BallCommentaryInput): Promise<CommentaryResult> => {
+    const previous = snapshotAndRemember(ball);
+    const fallback: CommentaryResult = {
+      commentary: buildFallbackCommentary(ball, previous),
+      source: "fallback",
+    };
 
-    try {
-      if (provider === "gemini" && geminiApiKey) {
-        const text = await callGemini(prompt, geminiApiKey, geminiModel, timeoutMs, fetchFn);
-        if (text) return { commentary: text, source: "llm" };
-      } else if (provider === "openrouter" && openrouterApiKey) {
-        const text = await callOpenRouter(
-          prompt,
-          openrouterApiKey,
-          openrouterModel,
-          timeoutMs,
-          fetchFn,
-        );
-        if (text) return { commentary: text, source: "llm" };
-      } else if (geminiApiKey) {
-        const text = await callGemini(prompt, geminiApiKey, geminiModel, timeoutMs, fetchFn);
-        if (text) return { commentary: text, source: "llm" };
-      } else if (openrouterApiKey) {
-        const text = await callOpenRouter(
-          prompt,
-          openrouterApiKey,
-          openrouterModel,
-          timeoutMs,
-          fetchFn,
-        );
-        if (text) return { commentary: text, source: "llm" };
-      }
-    } catch {
-      // Never throw on AI errors or timeouts; degrade cleanly to grounded template.
+    const aiOutcomes = parseAiOutcomes(config.aiOutcomes);
+    const key = outcomeKey(ball);
+    if (aiOutcomes !== "all" && !aiOutcomes.has(key)) {
+      return fallback;
     }
 
-    return fallback();
+    const provider = (
+      config.provider !== undefined
+        ? config.provider
+        : firstNonEmptyEnv("AI_PROVIDER", "API_PROVIDER")
+    )
+      .trim()
+      .toLowerCase();
+    const geminiApiKey = (
+      config.geminiApiKey !== undefined
+        ? config.geminiApiKey
+        : firstNonEmptyEnv("GEMINI_API_KEY", "GEMINI_KEY")
+    ).trim();
+    const openrouterApiKey = (
+      config.openrouterApiKey !== undefined
+        ? config.openrouterApiKey
+        : firstNonEmptyEnv("OPENROUTER_API_KEY", "OPENROUTER_KEY")
+    ).trim();
+    const geminiModel =
+      config.geminiModel?.trim() || firstNonEmptyEnv("GEMINI_MODEL") || "gemini-2.0-flash";
+    const openrouterModel =
+      config.openrouterModel?.trim() ||
+      firstNonEmptyEnv("OPENROUTER_MODEL") ||
+      "google/gemini-2.0-flash-001";
+    const timeoutMs = resolveTimeoutMs(config.timeoutMs);
+    const fetchFn = config.fetchFn ?? fetch;
+
+    let selectedProvider: "gemini" | "openrouter" | null = null;
+    if (provider === "gemini") {
+      selectedProvider = geminiApiKey ? "gemini" : openrouterApiKey ? "openrouter" : null;
+    } else if (provider === "openrouter") {
+      selectedProvider = openrouterApiKey ? "openrouter" : geminiApiKey ? "gemini" : null;
+    } else if (geminiApiKey) {
+      selectedProvider = "gemini";
+    } else if (openrouterApiKey) {
+      selectedProvider = "openrouter";
+    }
+
+    if (!selectedProvider) {
+      return fallback;
+    }
+
+    const userPayload = JSON.stringify({
+      ball: ballFacts(ball),
+      previousBalls: previous.map(ballFacts),
+    });
+
+    return acquireSlot(
+      async (remainingMs) => {
+        try {
+          const raw = await withTimeout(
+            selectedProvider === "gemini"
+              ? callGemini(userPayload, geminiApiKey, geminiModel, remainingMs, fetchFn)
+              : callOpenRouter(
+                  userPayload,
+                  openrouterApiKey,
+                  openrouterModel,
+                  remainingMs,
+                  fetchFn,
+                ),
+            remainingMs,
+          );
+          const cleaned = cleanLine(raw);
+          if (cleaned && lineIsGrounded(cleaned, ball, previous)) {
+            return { commentary: cleaned, source: "llm" };
+          }
+        } catch {
+          // Never throw on AI errors or timeouts; degrade cleanly to grounded template.
+        }
+        return fallback;
+      },
+      fallback,
+      timeoutMs,
+    );
   };
 }
 

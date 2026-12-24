@@ -640,6 +640,8 @@ export class SimulatorService {
         : `${formatOvers(scorecard?.legalBalls ?? ball.overNum * 6)}`;
 
       const result = await this.commentaryGenerator({
+        matchId: ball.matchId,
+        cycle: ball.cycle,
         seq: ball.seq,
         innings: ball.innings,
         overLabel,
