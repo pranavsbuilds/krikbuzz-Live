@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { PredictionsPanel } from "@/components/PredictionsPanel";
 
 type TabId = "feed" | "predict" | "chat" | "ask";
 
@@ -52,14 +53,7 @@ export default function HomePage() {
               </p>
             </div>
           )}
-          {activeTab === "predict" && (
-            <div>
-              <h2 style={{ fontSize: "1rem", marginBottom: "0.35rem" }}>Over Predictions</h2>
-              <p className="muted">
-                Predict next over runs (`0-5`, `6-10`, `11+`) and climb the live leaderboard.
-              </p>
-            </div>
-          )}
+          {activeTab === "predict" && <PredictionsPanel matchId="demo" oversPerInnings={5} />}
           {activeTab === "chat" && (
             <div>
               <h2 style={{ fontSize: "1rem", marginBottom: "0.35rem" }}>Fan Chat</h2>
