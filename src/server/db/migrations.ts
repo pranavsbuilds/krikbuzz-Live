@@ -95,6 +95,30 @@ CREATE TABLE IF NOT EXISTS balls (
 
 CREATE INDEX IF NOT EXISTS idx_balls_match_seq ON balls (match_id, seq);
 CREATE INDEX IF NOT EXISTS idx_balls_match_cycle_innings ON balls (match_id, cycle, innings, seq);
+
+CREATE TABLE IF NOT EXISTS predictions (
+  id             TEXT PRIMARY KEY,
+  match_id       TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  cycle          INTEGER NOT NULL,
+  user_id        TEXT NOT NULL,
+  user_name      TEXT NOT NULL,
+  innings        INTEGER NOT NULL CHECK (innings IN (1, 2)),
+  over_num       INTEGER NOT NULL,
+  bucket         TEXT NOT NULL CHECK (bucket IN ('0-5', '6-10', '11+')),
+  status         TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'scored', 'void')),
+  actual_runs    INTEGER,
+  actual_bucket  TEXT CHECK (actual_bucket IN ('0-5', '6-10', '11+')),
+  points         INTEGER,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  scored_at      TIMESTAMPTZ,
+  UNIQUE (match_id, cycle, user_id, innings, over_num)
+);
+
+CREATE INDEX IF NOT EXISTS idx_predictions_match_cycle_over
+  ON predictions (match_id, cycle, innings, over_num);
+CREATE INDEX IF NOT EXISTS idx_predictions_match_cycle_user
+  ON predictions (match_id, cycle, user_id);
 `;
 
 export async function runMigrations(pool: Pool): Promise<void> {

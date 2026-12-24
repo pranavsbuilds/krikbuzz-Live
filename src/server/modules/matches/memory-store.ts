@@ -2,14 +2,19 @@ import type {
   FixtureRecord,
   TournamentRecord,
 } from "../simulator/tournament.js";
-import type {
-  BallRecord,
-  CommentarySource,
-  MatchRecord,
-  MatchStore,
-  MatchStoreTransaction,
-  NewBallInput,
-  TournamentMutation,
+import {
+  PredictionConflictError,
+  type BallRecord,
+  type CommentarySource,
+  type LeaderboardEntry,
+  type MatchRecord,
+  type MatchStore,
+  type MatchStoreTransaction,
+  type NewBallInput,
+  type NewPredictionInput,
+  type PredictionBucket,
+  type PredictionRecord,
+  type TournamentMutation,
 } from "./types.js";
 
 function clone<T>(value: T): T {
@@ -23,6 +28,7 @@ function clone<T>(value: T): T {
 export class MemoryMatchStore implements MatchStore {
   private matches = new Map<string, MatchRecord>();
   private ballsByMatch = new Map<string, BallRecord[]>();
+  private predictionsByMatch = new Map<string, PredictionRecord[]>();
   private tournaments = new Map<string, TournamentRecord>();
   private fixturesByTournament = new Map<string, FixtureRecord[]>();
 
@@ -50,6 +56,71 @@ export class MemoryMatchStore implements MatchStore {
       .filter((b) => b.cycle === cycle && (innings === undefined || b.innings === innings))
       .sort((a, b) => a.seq - b.seq)
       .map(clone);
+  }
+
+  async getUserPredictions(
+    matchId: string,
+    cycle: number,
+    userId: string,
+  ): Promise<PredictionRecord[]> {
+    const preds = this.predictionsByMatch.get(matchId) ?? [];
+    return preds
+      .filter((p) => p.cycle === cycle && p.userId === userId)
+      .sort((a, b) => a.innings - b.innings || a.overNum - b.overNum)
+      .map(clone);
+  }
+
+  async getLeaderboard(matchId: string, cycle: number): Promise<LeaderboardEntry[]> {
+    const preds = (this.predictionsByMatch.get(matchId) ?? []).filter(
+      (p) => p.cycle === cycle,
+    );
+    const byUser = new Map<
+      string,
+      {
+        userId: string;
+        name: string;
+        points: number;
+        exactHits: number;
+        predictionsCount: number;
+        scoredCount: number;
+      }
+    >();
+
+    for (const p of preds) {
+      let entry = byUser.get(p.userId);
+      if (!entry) {
+        entry = {
+          userId: p.userId,
+          name: p.userName,
+          points: 0,
+          exactHits: 0,
+          predictionsCount: 0,
+          scoredCount: 0,
+        };
+        byUser.set(p.userId, entry);
+      }
+      entry.name = p.userName;
+      entry.predictionsCount += 1;
+      if (p.status === "scored") {
+        entry.scoredCount += 1;
+        entry.points += p.points ?? 0;
+        if (p.points === 10) {
+          entry.exactHits += 1;
+        }
+      }
+    }
+
+    return Array.from(byUser.values())
+      .sort(
+        (a, b) =>
+          b.points - a.points ||
+          b.exactHits - a.exactHits ||
+          a.name.localeCompare(b.name),
+      )
+      .map((entry, idx) => ({
+        rank: idx + 1,
+        ...entry,
+      }));
   }
 
   async updateBallCommentary(
@@ -126,6 +197,7 @@ export class MemoryMatchStore implements MatchStore {
     // Snapshot for rollback safety if fn throws
     const matchesSnap = clone(this.matches);
     const ballsSnap = clone(this.ballsByMatch);
+    const predictionsSnap = clone(this.predictionsByMatch);
     const tournamentsSnap = clone(this.tournaments);
     const fixturesSnap = clone(this.fixturesByTournament);
 
@@ -177,6 +249,149 @@ export class MemoryMatchStore implements MatchStore {
         match.updatedAt = record.createdAt;
         return clone(record);
       },
+      hasBallInOver: async (
+        matchId: string,
+        cycle: number,
+        innings: 1 | 2,
+        overNum: number,
+      ) => {
+        const list = this.ballsByMatch.get(matchId) ?? [];
+        return list.some(
+          (b) => b.cycle === cycle && b.innings === innings && b.overNum === overNum,
+        );
+      },
+      getPrediction: async (
+        matchId: string,
+        cycle: number,
+        userId: string,
+        innings: 1 | 2,
+        overNum: number,
+      ) => {
+        const list = this.predictionsByMatch.get(matchId) ?? [];
+        const found = list.find(
+          (p) =>
+            p.cycle === cycle &&
+            p.userId === userId &&
+            p.innings === innings &&
+            p.overNum === overNum,
+        );
+        return found ? clone(found) : null;
+      },
+      insertPrediction: async (input: NewPredictionInput) => {
+        const list = this.predictionsByMatch.get(input.matchId) ?? [];
+        const exists = list.some(
+          (p) =>
+            p.cycle === input.cycle &&
+            p.userId === input.userId &&
+            p.innings === input.innings &&
+            p.overNum === input.overNum,
+        );
+        if (exists) {
+          throw new PredictionConflictError(
+            "Prediction already submitted for this over",
+          );
+        }
+        const now = new Date().toISOString();
+        const record: PredictionRecord = {
+          id: input.id,
+          matchId: input.matchId,
+          cycle: input.cycle,
+          userId: input.userId,
+          userName: input.userName,
+          innings: input.innings,
+          overNum: input.overNum,
+          bucket: input.bucket,
+          status: "pending",
+          actualRuns: null,
+          actualBucket: null,
+          points: null,
+          createdAt: now,
+          updatedAt: now,
+          scoredAt: null,
+        };
+        list.push(record);
+        this.predictionsByMatch.set(input.matchId, list);
+        return clone(record);
+      },
+      updatePredictionBucket: async (
+        matchId: string,
+        cycle: number,
+        userId: string,
+        innings: 1 | 2,
+        overNum: number,
+        bucket: PredictionBucket,
+      ) => {
+        const list = this.predictionsByMatch.get(matchId) ?? [];
+        const found = list.find(
+          (p) =>
+            p.cycle === cycle &&
+            p.userId === userId &&
+            p.innings === innings &&
+            p.overNum === overNum &&
+            p.status === "pending",
+        );
+        if (!found) return null;
+        found.bucket = bucket;
+        found.updatedAt = new Date().toISOString();
+        return clone(found);
+      },
+      scorePendingOverPredictions: async (
+        matchId: string,
+        cycle: number,
+        innings: 1 | 2,
+        overNum: number,
+        actualRuns: number,
+        actualBucket: PredictionBucket,
+        scoreFn: (predicted: PredictionBucket, actual: PredictionBucket) => number,
+      ) => {
+        const list = this.predictionsByMatch.get(matchId) ?? [];
+        const now = new Date().toISOString();
+        let updated = 0;
+        for (const p of list) {
+          if (
+            p.cycle === cycle &&
+            p.innings === innings &&
+            p.overNum === overNum &&
+            p.status === "pending"
+          ) {
+            p.status = "scored";
+            p.actualRuns = actualRuns;
+            p.actualBucket = actualBucket;
+            p.points = scoreFn(p.bucket, actualBucket);
+            p.scoredAt = now;
+            p.updatedAt = now;
+            updated += 1;
+          }
+        }
+        return updated;
+      },
+      voidPendingOverPredictions: async (
+        matchId: string,
+        cycle: number,
+        innings: 1 | 2,
+        overNum: number,
+      ) => {
+        const list = this.predictionsByMatch.get(matchId) ?? [];
+        const now = new Date().toISOString();
+        let updated = 0;
+        for (const p of list) {
+          if (
+            p.cycle === cycle &&
+            p.innings === innings &&
+            p.overNum === overNum &&
+            p.status === "pending"
+          ) {
+            p.status = "void";
+            p.actualRuns = null;
+            p.actualBucket = null;
+            p.points = null;
+            p.scoredAt = now;
+            p.updatedAt = now;
+            updated += 1;
+          }
+        }
+        return updated;
+      },
       getTournament: async (tournamentId: string) => {
         const t = this.tournaments.get(tournamentId);
         return t ? clone(t) : null;
@@ -219,6 +434,7 @@ export class MemoryMatchStore implements MatchStore {
     } catch (err) {
       this.matches = matchesSnap;
       this.ballsByMatch = ballsSnap;
+      this.predictionsByMatch = predictionsSnap;
       this.tournaments = tournamentsSnap;
       this.fixturesByTournament = fixturesSnap;
       throw err;

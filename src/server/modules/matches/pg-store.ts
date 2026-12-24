@@ -8,16 +8,52 @@ import type {
   TournamentRound,
   TournamentStatus,
 } from "../simulator/tournament.js";
-import type {
-  BallRecord,
-  CommentarySource,
-  MatchRecord,
-  MatchStore,
-  MatchStoreTransaction,
-  NewBallInput,
-  NextMatchPreview,
-  TournamentMutation,
+import {
+  PredictionConflictError,
+  type BallRecord,
+  type CommentarySource,
+  type LeaderboardEntry,
+  type MatchRecord,
+  type MatchStore,
+  type MatchStoreTransaction,
+  type NewBallInput,
+  type NewPredictionInput,
+  type NextMatchPreview,
+  type PredictionBucket,
+  type PredictionRecord,
+  type PredictionStatus,
+  type TournamentMutation,
 } from "./types.js";
+
+function mapPredictionRow(row: Record<string, unknown>): PredictionRecord {
+  return {
+    id: String(row.id),
+    matchId: String(row.match_id),
+    cycle: Number(row.cycle),
+    userId: String(row.user_id),
+    userName: String(row.user_name),
+    innings: Number(row.innings) as 1 | 2,
+    overNum: Number(row.over_num),
+    bucket: String(row.bucket) as PredictionBucket,
+    status: String(row.status) as PredictionStatus,
+    actualRuns:
+      row.actual_runs === null || row.actual_runs === undefined
+        ? null
+        : Number(row.actual_runs),
+    actualBucket: row.actual_bucket
+      ? (String(row.actual_bucket) as PredictionBucket)
+      : null,
+    points:
+      row.points === null || row.points === undefined
+        ? null
+        : Number(row.points),
+    createdAt: new Date(row.created_at as string | Date).toISOString(),
+    updatedAt: new Date(row.updated_at as string | Date).toISOString(),
+    scoredAt: row.scored_at
+      ? new Date(row.scored_at as string | Date).toISOString()
+      : null,
+  };
+}
 
 function mapMatchRow(row: Record<string, unknown>): MatchRecord {
   const toss: TossResult = {
@@ -293,6 +329,46 @@ export class PgMatchStore implements MatchStore {
     return res.rows.map(mapBallRow);
   }
 
+  async getUserPredictions(
+    matchId: string,
+    cycle: number,
+    userId: string,
+  ): Promise<PredictionRecord[]> {
+    const res = await this.pool.query(
+      `SELECT * FROM predictions
+       WHERE match_id = $1 AND cycle = $2 AND user_id = $3
+       ORDER BY innings ASC, over_num ASC`,
+      [matchId, cycle, userId],
+    );
+    return res.rows.map(mapPredictionRow);
+  }
+
+  async getLeaderboard(matchId: string, cycle: number): Promise<LeaderboardEntry[]> {
+    const res = await this.pool.query(
+      `SELECT
+         user_id,
+         MAX(user_name) AS name,
+         COALESCE(SUM(CASE WHEN status = 'scored' THEN points ELSE 0 END), 0)::int AS points,
+         COUNT(*) FILTER (WHERE status = 'scored' AND points = 10)::int AS exact_hits,
+         COUNT(*)::int AS predictions_count,
+         COUNT(*) FILTER (WHERE status = 'scored')::int AS scored_count
+       FROM predictions
+       WHERE match_id = $1 AND cycle = $2
+       GROUP BY user_id
+       ORDER BY points DESC, exact_hits DESC, name ASC`,
+      [matchId, cycle],
+    );
+    return res.rows.map((row, idx) => ({
+      rank: idx + 1,
+      userId: String(row.user_id),
+      name: String(row.name),
+      points: Number(row.points),
+      exactHits: Number(row.exact_hits),
+      predictionsCount: Number(row.predictions_count),
+      scoredCount: Number(row.scored_count),
+    }));
+  }
+
   async updateBallCommentary(
     matchId: string,
     seq: number,
@@ -432,6 +508,132 @@ export class PgMatchStore implements MatchStore {
             ],
           );
           return mapBallRow(ins.rows[0]);
+        },
+        hasBallInOver: async (
+          matchId: string,
+          cycle: number,
+          innings: 1 | 2,
+          overNum: number,
+        ) => {
+          const res = await client.query(
+            `SELECT 1 FROM balls
+             WHERE match_id = $1 AND cycle = $2 AND innings = $3 AND over_num = $4
+             LIMIT 1`,
+            [matchId, cycle, innings, overNum],
+          );
+          return (res.rowCount ?? 0) > 0;
+        },
+        getPrediction: async (
+          matchId: string,
+          cycle: number,
+          userId: string,
+          innings: 1 | 2,
+          overNum: number,
+        ) => {
+          const res = await client.query(
+            `SELECT * FROM predictions
+             WHERE match_id = $1 AND cycle = $2 AND user_id = $3 AND innings = $4 AND over_num = $5`,
+            [matchId, cycle, userId, innings, overNum],
+          );
+          return res.rows[0] ? mapPredictionRow(res.rows[0]) : null;
+        },
+        insertPrediction: async (input: NewPredictionInput) => {
+          try {
+            const res = await client.query(
+              `INSERT INTO predictions (
+                 id, match_id, cycle, user_id, user_name, innings, over_num, bucket
+               ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+               RETURNING *`,
+              [
+                input.id,
+                input.matchId,
+                input.cycle,
+                input.userId,
+                input.userName,
+                input.innings,
+                input.overNum,
+                input.bucket,
+              ],
+            );
+            return mapPredictionRow(res.rows[0]);
+          } catch (err) {
+            if ((err as { code?: string }).code === "23505") {
+              throw new PredictionConflictError(
+                "Prediction already submitted for this over",
+              );
+            }
+            throw err;
+          }
+        },
+        updatePredictionBucket: async (
+          matchId: string,
+          cycle: number,
+          userId: string,
+          innings: 1 | 2,
+          overNum: number,
+          bucket: PredictionBucket,
+        ) => {
+          const res = await client.query(
+            `UPDATE predictions
+             SET bucket = $6, updated_at = now()
+             WHERE match_id = $1 AND cycle = $2 AND user_id = $3 AND innings = $4 AND over_num = $5
+               AND status = 'pending'
+             RETURNING *`,
+            [matchId, cycle, userId, innings, overNum, bucket],
+          );
+          return res.rows[0] ? mapPredictionRow(res.rows[0]) : null;
+        },
+        scorePendingOverPredictions: async (
+          matchId: string,
+          cycle: number,
+          innings: 1 | 2,
+          overNum: number,
+          actualRuns: number,
+          actualBucket: PredictionBucket,
+          scoreFn: (predicted: PredictionBucket, actual: PredictionBucket) => number,
+        ) => {
+          const p0 = scoreFn("0-5", actualBucket);
+          const p1 = scoreFn("6-10", actualBucket);
+          const p2 = scoreFn("11+", actualBucket);
+          const res = await client.query(
+            `UPDATE predictions
+             SET
+               status = 'scored',
+               actual_runs = $5,
+               actual_bucket = $6,
+               points = CASE bucket
+                 WHEN '0-5' THEN $7::int
+                 WHEN '6-10' THEN $8::int
+                 ELSE $9::int
+               END,
+               scored_at = now(),
+               updated_at = now()
+             WHERE match_id = $1 AND cycle = $2 AND innings = $3 AND over_num = $4
+               AND status = 'pending'`,
+            [matchId, cycle, innings, overNum, actualRuns, actualBucket, p0, p1, p2],
+          );
+          return res.rowCount ?? 0;
+        },
+        voidPendingOverPredictions: async (
+          matchId: string,
+          cycle: number,
+          innings: 1 | 2,
+          overNum: number,
+        ) => {
+          const res = await client.query(
+            `UPDATE predictions
+             SET
+               status = 'void',
+               actual_runs = NULL,
+               actual_bucket = NULL,
+               points = NULL,
+               scored_at = now(),
+               updated_at = now()
+             WHERE match_id = $1 AND cycle = $2 AND innings = $3 AND over_num = $4
+               AND status = 'pending'`,
+            [matchId, cycle, innings, overNum],
+          );
+          return res.rowCount ?? 0;
         },
         getTournament: async (tournamentId: string) => {
           const res = await client.query("SELECT * FROM tournaments WHERE id = $1", [
