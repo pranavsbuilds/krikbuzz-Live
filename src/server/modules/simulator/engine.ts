@@ -73,6 +73,7 @@ export interface MatchEngineState {
   inningsState: InningsState;
   winnerTeamId: string | null;
   resultSummary: string | null;
+  preOverPauseTicks?: number;
 }
 
 export interface DeliveryOutcome {

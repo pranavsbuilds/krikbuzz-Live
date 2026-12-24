@@ -1,6 +1,12 @@
 import type { Server } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
-import type { BallRecord, CommentarySource, MatchStore, NextMatchPreview } from "../matches/types.js";
+import type {
+  BallRecord,
+  CommentarySource,
+  LeaderboardEntry,
+  MatchStore,
+  NextMatchPreview,
+} from "../matches/types.js";
 import type { InningsSummary } from "../simulator/engine.js";
 import type { TeamSummary } from "../simulator/teams.js";
 import type { TossResult } from "../simulator/toss.js";
@@ -89,13 +95,23 @@ export interface WsMatchResetMessage {
   toss: TossResult;
 }
 
+export interface WsLeaderboardUpdateMessage {
+  type: "leaderboard_update";
+  matchId: string;
+  cycle: number;
+  innings: 1 | 2;
+  overNum: number;
+  leaderboard: LeaderboardEntry[];
+}
+
 export type WsMatchEvent =
   | WsBallMessage
   | WsCommentaryMessage
   | WsInningsEndMessage
   | WsNewInningsMessage
   | WsMatchEndMessage
-  | WsMatchResetMessage;
+  | WsMatchResetMessage
+  | WsLeaderboardUpdateMessage;
 
 export function toWsBallMessage(
   ball: BallRecord,

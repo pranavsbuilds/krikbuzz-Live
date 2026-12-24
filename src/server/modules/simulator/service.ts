@@ -8,6 +8,11 @@ import type {
   MatchStore,
   NextMatchPreview,
 } from "../matches/types.js";
+import {
+  bucketForRuns,
+  resolveInningsSettlement,
+  scorePrediction,
+} from "../predictions/scoring.js";
 import { formatOvers } from "../stats/index.js";
 import {
   toWsBallMessage,
@@ -61,6 +66,7 @@ export interface SimulatorServiceOptions {
   rng?: RngFn;
   retentionCount?: number;
   mutex?: KeyedMutex;
+  defaultPreOverPauseTicks?: number;
 }
 
 export interface StepMatchResult {
@@ -88,6 +94,7 @@ export class SimulatorService {
   private readonly hooks: SimulatorHooks;
   private readonly rng: RngFn;
   private readonly retentionCount: number;
+  private readonly defaultPreOverPauseTicks: number;
   private pendingCommentary = new Set<Promise<void>>();
 
   constructor(options: SimulatorServiceOptions) {
@@ -100,6 +107,9 @@ export class SimulatorService {
     this.rng = options.rng ?? Math.random;
     this.retentionCount =
       options.retentionCount ?? Number(process.env.BALL_RETENTION_COUNT ?? 5000);
+    this.defaultPreOverPauseTicks =
+      options.defaultPreOverPauseTicks ??
+      Number(process.env.PRE_OVER_PAUSE_TICKS ?? 3);
   }
 
   getMutex(): KeyedMutex {
@@ -143,12 +153,20 @@ export class SimulatorService {
         let currentMatch: MatchRecord = { ...match };
         let engineState = currentMatch.engineState;
 
-        // Pre-ball rollover transition if sitting in innings_break or completed
+        const insertedBalls: Array<{ record: BallRecord; wsMessage: WsBallMessage }> = [];
+        let lastSettledOver: { innings: 1 | 2; overNum: number } | null = null;
+
+        // Pre-ball rollover transition if sitting in innings_break or completed:
+        // Split transition from ball 1 so fans always have a window to predict Over 1.
         if (engineState.phase === "innings_break") {
-          engineState = startSecondInnings(engineState);
+          engineState = {
+            ...startSecondInnings(engineState),
+            preOverPauseTicks: this.defaultPreOverPauseTicks,
+          };
           currentMatch.status = "live";
           currentMatch.currentInnings = 2;
           currentMatch.engineState = engineState;
+          currentMatch.updatedAt = new Date().toISOString();
 
           preEvents.push({
             type: "new_innings",
@@ -159,6 +177,17 @@ export class SimulatorService {
             bowlingTeam: toTeamSummary(getTeamById(engineState.inningsState.bowlingTeamId)),
             target: engineState.target!,
           });
+
+          await tx.saveMatch(currentMatch);
+          return {
+            match: currentMatch,
+            preEvents,
+            insertedBalls,
+            postEvents,
+            overHooks,
+            inningsHooks,
+            lastSettledOver,
+          };
         } else if (engineState.phase === "completed") {
           const nextCycle = currentMatch.cycle + 1;
           const preview = currentMatch.nextFixturePreview;
@@ -167,12 +196,15 @@ export class SimulatorService {
             const teamA = getTeamById(preview.teamA.id);
             const teamB = getTeamById(preview.teamB.id);
             const freshToss = preview.toss;
-            engineState = createInitialMatchState(
-              teamA.id,
-              teamB.id,
-              freshToss,
-              currentMatch.oversPerInnings,
-            );
+            engineState = {
+              ...createInitialMatchState(
+                teamA.id,
+                teamB.id,
+                freshToss,
+                currentMatch.oversPerInnings,
+              ),
+              preOverPauseTicks: this.defaultPreOverPauseTicks,
+            };
             currentMatch = {
               ...currentMatch,
               title: `${teamA.shortName} vs ${teamB.shortName} — ${preview.round === "FINAL" ? "Final" : `${preview.round}${preview.slot}`}`,
@@ -188,6 +220,7 @@ export class SimulatorService {
               fixtureId: preview.fixtureId,
               engineState,
               nextFixturePreview: null,
+              updatedAt: new Date().toISOString(),
             };
 
             // Mark the new fixture live in tournament_fixtures
@@ -217,12 +250,15 @@ export class SimulatorService {
             const teamA = getTeamById(currentMatch.teamAId);
             const teamB = getTeamById(currentMatch.teamBId);
             const freshToss = resolveToss(teamA, teamB);
-            engineState = createInitialMatchState(
-              teamA.id,
-              teamB.id,
-              freshToss,
-              currentMatch.oversPerInnings,
-            );
+            engineState = {
+              ...createInitialMatchState(
+                teamA.id,
+                teamB.id,
+                freshToss,
+                currentMatch.oversPerInnings,
+              ),
+              preOverPauseTicks: this.defaultPreOverPauseTicks,
+            };
             currentMatch = {
               ...currentMatch,
               status: "live",
@@ -231,6 +267,7 @@ export class SimulatorService {
               toss: freshToss,
               engineState,
               nextFixturePreview: null,
+              updatedAt: new Date().toISOString(),
             };
             preEvents.push({
               type: "match_reset",
@@ -245,6 +282,37 @@ export class SimulatorService {
               toss: freshToss,
             });
           }
+
+          await tx.saveMatch(currentMatch);
+          return {
+            match: currentMatch,
+            preEvents,
+            insertedBalls,
+            postEvents,
+            overHooks,
+            inningsHooks,
+            lastSettledOver,
+          };
+        }
+
+        // Persisted pre-over pause countdown (survives server restarts)
+        if ((engineState.preOverPauseTicks ?? 0) > 0) {
+          engineState = {
+            ...engineState,
+            preOverPauseTicks: (engineState.preOverPauseTicks ?? 0) - 1,
+          };
+          currentMatch.engineState = engineState;
+          currentMatch.updatedAt = new Date().toISOString();
+          await tx.saveMatch(currentMatch);
+          return {
+            match: currentMatch,
+            preEvents,
+            insertedBalls,
+            postEvents,
+            overHooks,
+            inningsHooks,
+            lastSettledOver,
+          };
         }
 
         // Execute shared delivery engine
@@ -252,8 +320,6 @@ export class SimulatorService {
           scenario === "end_of_over"
             ? stepEndOfOver(engineState, this.rng)
             : [stepDelivery(engineState, scenario, this.rng)];
-
-        const insertedBalls: Array<{ record: BallRecord; wsMessage: WsBallMessage }> = [];
 
         for (const step of stepResults) {
           engineState = step.nextState;
@@ -286,6 +352,20 @@ export class SimulatorService {
             step.completedOverNum !== null &&
             step.completedOverRuns !== null
           ) {
+            await tx.scorePendingOverPredictions(
+              currentMatch.id,
+              currentMatch.cycle,
+              step.ball.innings,
+              step.completedOverNum,
+              step.completedOverRuns,
+              bucketForRuns(step.completedOverRuns),
+              scorePrediction,
+            );
+            lastSettledOver = {
+              innings: step.ball.innings,
+              overNum: step.completedOverNum,
+            };
+
             overHooks.push({
               matchId: currentMatch.id,
               cycle: currentMatch.cycle,
@@ -296,6 +376,41 @@ export class SimulatorService {
           }
 
           if (step.inningsEnded && step.endedInningsSummary) {
+            const settlement = resolveInningsSettlement(
+              currentMatch.oversPerInnings,
+              step.ball.overNum,
+              step.overCompleted && step.completedOverRuns !== null
+                ? step.completedOverRuns
+                : step.nextState.inningsState.overRuns,
+            );
+            for (const s of settlement.scored) {
+              await tx.scorePendingOverPredictions(
+                currentMatch.id,
+                currentMatch.cycle,
+                step.endedInningsSummary.innings,
+                s.overNum,
+                s.actualRuns,
+                s.actualBucket,
+                scorePrediction,
+              );
+              lastSettledOver = {
+                innings: step.endedInningsSummary.innings,
+                overNum: s.overNum,
+              };
+            }
+            for (const voidOverNum of settlement.voidedOvers) {
+              await tx.voidPendingOverPredictions(
+                currentMatch.id,
+                currentMatch.cycle,
+                step.endedInningsSummary.innings,
+                voidOverNum,
+              );
+              lastSettledOver = {
+                innings: step.endedInningsSummary.innings,
+                overNum: step.ball.overNum,
+              };
+            }
+
             inningsHooks.push({
               matchId: currentMatch.id,
               cycle: currentMatch.cycle,
@@ -424,6 +539,7 @@ export class SimulatorService {
           postEvents,
           overHooks,
           inningsHooks,
+          lastSettledOver,
         };
       });
 
@@ -460,6 +576,23 @@ export class SimulatorService {
       for (const evt of committed.postEvents) {
         this.broadcast(matchId, evt);
         emittedEvents.push(evt);
+      }
+
+      if (committed.lastSettledOver) {
+        const leaderboard = await this.store.getLeaderboard(
+          matchId,
+          committed.match.cycle,
+        );
+        const lbEvent: WsMatchEvent = {
+          type: "leaderboard_update",
+          matchId,
+          cycle: committed.match.cycle,
+          innings: committed.lastSettledOver.innings,
+          overNum: committed.lastSettledOver.overNum,
+          leaderboard,
+        };
+        this.broadcast(matchId, lbEvent);
+        emittedEvents.push(lbEvent);
       }
 
       // Non-blocking lifecycle hooks (M4 prediction scoring, G2 innings summary)

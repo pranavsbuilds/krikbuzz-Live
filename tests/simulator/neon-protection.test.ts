@@ -126,12 +126,15 @@ describe("Neon Free protection: idle-gated loop & rolling ball retention", () =>
       broadcast: () => undefined,
       commentaryGenerator: async () => ({ commentary: "Line", source: "fallback" }),
       retentionCount: 5,
+      defaultPreOverPauseTicks: 0,
     });
 
-    // Complete Season 1 FINAL: 10 wickets in inn1, then 4 to win inn2, then 1 dot to trigger match_reset
+    // Complete Season 1 FINAL: 10 wickets in inn1, transition to inn2, 4 to win inn2, transition to cycle 2, then 1 dot
     for (let i = 0; i < 10; i++) await service.stepMatch(DEMO_MATCH_ID, "wicket");
-    await service.stepMatch(DEMO_MATCH_ID, "4");
-    await service.stepMatch(DEMO_MATCH_ID, "dot");
+    await service.stepMatch(DEMO_MATCH_ID, "dot"); // transition -> innings 2
+    await service.stepMatch(DEMO_MATCH_ID, "4"); // wins match
+    await service.stepMatch(DEMO_MATCH_ID, "dot"); // transition -> cycle 2 (triggers prune)
+    await service.stepMatch(DEMO_MATCH_ID, "dot"); // ball #12 in cycle 2
     await service.flushCommentary();
     await new Promise((r) => setTimeout(r, 20));
 
@@ -139,9 +142,9 @@ describe("Neon Free protection: idle-gated loop & rolling ball retention", () =>
     expect(match?.cycle).toBe(2);
     expect(match?.lastSeq).toBe(12);
 
-    // Balls with seq < 8 were pruned; seq 8..12 retained; lastSeq untouched
+    // Pruning runs at match_reset when lastSeq=11 (minSeqToKeep=7), keeping 7..11, then ball 12 is bowled
     const retained = await store.getBallsSince(DEMO_MATCH_ID, 0);
-    expect(retained.map((b) => b.seq)).toEqual([8, 9, 10, 11, 12]);
+    expect(retained.map((b) => b.seq)).toEqual([7, 8, 9, 10, 11, 12]);
   });
 
   it("issues DELETE query with seq threshold in PgMatchStore.pruneBallsBefore", async () => {

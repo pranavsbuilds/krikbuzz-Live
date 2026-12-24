@@ -82,6 +82,7 @@ describe("BS-M7: SimulatorService", () => {
       broadcast: (_matchId, evt) => events.push(evt),
       commentaryGenerator: async () => ({ commentary: "Line", source: "fallback" }),
       hooks: { onOverComplete, onInningsEnd },
+      defaultPreOverPauseTicks: 0,
     });
 
     // All out innings 1 in 10 wickets
@@ -91,7 +92,12 @@ describe("BS-M7: SimulatorService", () => {
     expect(events.some((e) => e.type === "innings_end")).toBe(true);
     expect(onInningsEnd).toHaveBeenCalledTimes(1);
 
-    // Next step starts innings 2 and emits Ball #11
+    // Transition step emits new_innings WITHOUT bowling ball 1
+    const transition1 = await service.stepMatch(DEMO_MATCH_ID, "dot");
+    expect(transition1.balls).toHaveLength(0);
+    expect(transition1.events.map((e) => e.type)).toEqual(["new_innings"]);
+
+    // Next step bowls Ball #11 (innings 2, over 1)
     await service.stepMatch(DEMO_MATCH_ID, "dot");
     const newInnIdx = events.findIndex((e) => e.type === "new_innings");
     expect(newInnIdx).toBeGreaterThan(-1);
@@ -110,7 +116,12 @@ describe("BS-M7: SimulatorService", () => {
       expect(matchEndEvt.nextMatchPreview.toss).toBeDefined();
     }
 
-    // Next tick rolls over to Season 2 QF1 with seq = 13 (never resets to 0!)
+    // Transition step emits match_reset WITHOUT bowling ball 1
+    const transition2 = await service.stepMatch(DEMO_MATCH_ID, "dot");
+    expect(transition2.balls).toHaveLength(0);
+    expect(transition2.events.map((e) => e.type)).toEqual(["match_reset"]);
+
+    // Next tick bowls Season 2 QF1 ball 1 with seq = 13 (never resets to 0!)
     await service.stepMatch(DEMO_MATCH_ID, "dot");
     const resetIdx = events.findIndex((e) => e.type === "match_reset");
     expect(resetIdx).toBeGreaterThan(-1);
