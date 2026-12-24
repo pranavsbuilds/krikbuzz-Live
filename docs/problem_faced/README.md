@@ -9,6 +9,7 @@ A running log of real engineering, infrastructure, and trade-off problems encoun
 | [001](./001-neon-free-tier-24x7-compute-and-storage.md) | Neon Free-tier 100 CU-hr & 1 GB storage exhaustion from 24/7 demo simulator | Solved | Idle-gated `DemoSimulatorLoop` (`SIM_IDLE_TIMEOUT_MS`) + rolling ball retention (`BALL_RETENTION_COUNT`) while keeping `matches.last_seq` strictly monotonic |
 | [002](./002-llm-api-key-rate-limit-exhaustion.md) | LLM API key rate-limit exhaustion across commentary, chat moderation, and Ask the match | Mitigated (Option B planned for M5/M6) | Split API keys/providers (e.g., Groq for high-frequency commentary, Gemini for Ask + moderation) + existing deterministic template fallback on timeout/429 |
 | [003](./003-tsc-commonjs-json-import-attribute.md) | `tsc -p tsconfig.server.json` failed on `with { type: "json" }` import attribute | Solved | Removed the ESM import attribute so `teams.json` compiles cleanly under NodeNext/CommonJS and is emitted to `dist/` |
+| [004](./004-windows-node-env-start-script.md) | `npm run start` failed on Windows (`'NODE_ENV' is not recognized`) | Solved | Added `cross-env` to `dependencies` and prefixed `npm run start` with `cross-env` |
 
 ## Entry Template
 
