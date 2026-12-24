@@ -9,15 +9,10 @@ import {
   type PredictionRecord,
 } from "../matches/types.js";
 import { KeyedMutex } from "../simulator/mutex.js";
+import { PREDICTION_BUCKETS, isValidBucket } from "./scoring.js";
 
-export const VALID_BUCKETS = ["0-5", "6-10", "11+"] as const;
-
-export function isValidBucket(value: unknown): value is PredictionBucket {
-  return (
-    typeof value === "string" &&
-    (VALID_BUCKETS as readonly string[]).includes(value)
-  );
-}
+export const VALID_BUCKETS = PREDICTION_BUCKETS;
+export { isValidBucket };
 
 export class PredictionValidationError extends Error {
   constructor(message: string) {

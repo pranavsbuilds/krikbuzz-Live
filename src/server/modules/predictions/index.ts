@@ -125,12 +125,21 @@ export function createPredictionsRouter(deps: PredictionsRouterDeps): Router {
 export const predictionsRouter = Router();
 
 export {
+  PREDICTION_BUCKETS,
+  bucketForRuns,
+  isValidBucket,
+  resolveInningsSettlement,
+  scorePrediction,
+  type InningsSettlementPlan,
+  type OverSettlement,
+} from "./scoring.js";
+
+export {
   PredictionLockedError,
   PredictionNotFoundError,
   PredictionValidationError,
   PredictionsService,
   VALID_BUCKETS,
-  isValidBucket,
   toPublicPrediction,
   type PredictionMutationInput,
   type PublicPrediction,
