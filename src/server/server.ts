@@ -1,23 +1,29 @@
-import "dotenv/config";
+import "./env.js";
 import http from "node:http";
 import next from "next";
-import { getPool, closePool } from "./db/index.js";
+import { closePool, getPool, resolveDatabaseUrl } from "./db/index.js";
 import { runMigrations } from "./db/migrations.js";
 import { DEMO_MATCH_ID, seedAdminUserFromEnv, seedDemoMatch } from "./db/seed.js";
 import { createApp } from "./index.js";
 import { MemoryMatchStore, PgMatchStore, type MatchStore } from "./modules/matches/index.js";
-import { DemoSimulatorLoop, SimulatorService } from "./modules/simulator/index.js";
+import {
+  DemoSimulatorLoop,
+  SimulatorService,
+  parseIdleTimeoutMs,
+} from "./modules/simulator/index.js";
 import { MatchWsHub } from "./modules/ws/index.js";
 
 const dev = process.env.NODE_ENV !== "production";
 const port = Number(process.env.PORT ?? 3000);
 const simAutoStart = (process.env.SIM_AUTO_START ?? "true").toLowerCase() !== "false";
 const simIntervalMs = Number(process.env.SIM_INTERVAL_MS ?? 2500);
-const simIdleTimeoutMs = Number(process.env.SIM_IDLE_TIMEOUT_MS ?? 180000);
+const simIdleTimeoutMs = parseIdleTimeoutMs(process.env.SIM_IDLE_TIMEOUT_MS);
 const ballRetentionCount = Number(process.env.BALL_RETENTION_COUNT ?? 5000);
+const tournamentRetentionCount = Number(process.env.TOURNAMENT_RETENTION_COUNT ?? 1150);
+const maxReplayBalls = Number(process.env.MAX_REPLAY_BALLS ?? 500);
 
 async function initStore(): Promise<MatchStore> {
-  if (process.env.DATABASE_URL) {
+  if (resolveDatabaseUrl()) {
     const pool = getPool();
     await runMigrations(pool);
     await seedAdminUserFromEnv(pool);
@@ -43,11 +49,12 @@ async function main() {
   let demoLoop: DemoSimulatorLoop | null = null;
   const onActivity = () => demoLoop?.touchActivity();
 
-  const hub = new MatchWsHub({ store, onActivity });
+  const hub = new MatchWsHub({ store, onActivity, maxReplayBalls });
   const simulatorService = new SimulatorService({
     store,
     broadcast: (matchId, event) => hub.broadcast(matchId, event),
     retentionCount: ballRetentionCount,
+    tournamentRetentionCount,
   });
   demoLoop = new DemoSimulatorLoop(simulatorService, {
     matchId: DEMO_MATCH_ID,
@@ -60,7 +67,7 @@ async function main() {
   const handle = nextApp.getRequestHandler();
   await nextApp.prepare();
 
-  const app = createApp({ store, simulatorService, onActivity });
+  const app = createApp({ store, simulatorService, onActivity, maxReplayBalls });
 
   // Delegate non-API, non-WS HTTP requests to Next.js
   app.all("*splat", (req, res) => {

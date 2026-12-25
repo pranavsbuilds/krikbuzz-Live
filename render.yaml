@@ -1,0 +1,40 @@
+services:
+  - type: web
+    name: krikbuzz-live
+    runtime: docker
+    plan: free
+    region: singapore
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: SIM_AUTO_START
+        value: "true"
+      - key: SIM_INTERVAL_MS
+        value: "2500"
+      - key: SIM_IDLE_TIMEOUT_MS
+        value: "0"
+      - key: TOURNAMENT_RETENTION_COUNT
+        value: "1150"
+      - key: MAX_REPLAY_BALLS
+        value: "500"
+      - key: AI_PROVIDER
+        value: gemini
+      - key: AI_TIMEOUT_MS
+        value: "1500"
+      - key: COMMENTARY_AI_OUTCOMES
+        value: wicket,no_ball
+      - key: COMMENTARY_TIMEOUT_MS
+        value: "1500"
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false

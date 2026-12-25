@@ -37,9 +37,10 @@ All backend domains live as isolated modules inside `src/server/modules/` in a s
 ## 3. Data Model Outline (PostgreSQL)
 
 - `users`: `id`, `email` (unique), `password_hash`, `name`, `role` (`fan` | `admin`), `created_at`
-- `matches`: `id` (e.g. `demo`), `title`, `team_a`, `team_b`, `status`, `current_innings`, `created_at`
-- `balls`: `id`, `match_id`, `seq` (monotonic integer per match), `innings`, `over_num`, `ball_in_over`, `runs`, `extras_type`, `extras_runs`, `is_wicket`, `batter`, `bowler`, `commentary`, `created_at`
-- `predictions`: `id`, `match_id`, `user_id`, `innings`, `over_num`, `bucket` (`0-5` | `6-10` | `11+`), `points`, `created_at` (unique `(match_id, user_id, innings, over_num)`)
+- `matches`: `id` (e.g. `demo`), `title`, `team_a`, `team_b`, `status`, `cycle`, `current_innings`, `last_seq`, `tournament_id`, `fixture_id`, `created_at`
+- `tournaments` & `tournament_fixtures`: 8-team knockout seasons (`QF`, `SF`, `FINAL`) with `cycle` (partially indexed via `idx_tournament_fixtures_cycle`), winner, and innings summaries
+- `balls`: `id`, `match_id`, `seq` (monotonic integer per match, `UNIQUE(match_id, seq)`), `cycle`, `innings`, `over_num`, `ball_in_over`, `runs`, `extras_type`, `extras_runs`, `is_wicket`, `batter`, `bowler`, `commentary`, `created_at`
+- `predictions`: `id`, `match_id`, `cycle`, `user_id`, `innings`, `over_num`, `bucket` (`0-5` | `6-10` | `11+`), `points`, `created_at` (unique `(match_id, cycle, user_id, innings, over_num)`)
 - `chat_messages`: `id`, `match_id`, `user_id`, `text`, `created_at`
 
 ---
@@ -48,12 +49,16 @@ All backend domains live as isolated modules inside `src/server/modules/` in a s
 
 - **Why Modular Monolith:** Built by 1 developer in a 5-day sprint. Single process, single port, shared TypeScript types, zero network hops between `simulator`, `matches`, `stats`, and `ws`, and one-command deployment.
 - **Sub-second Realtime Guarantee:** `simulator` persists the ball with `seq` to Postgres and immediately fans out via in-process `ws` hub (`< 1 s`). AI commentary (`M6a`) runs asynchronously after broadcast so LLM latency never blocks live delivery.
+- **Tournament-Based Retention (`TOURNAMENT_RETENTION_COUNT=1150`):** Keeps ~17 days of complete seasons unpruned (e.g., Dec 26 → Jan 12) under Supabase Free's `500 MB` quota, then atomically prunes the oldest completed tournament (`balls` + `predictions` + `tournaments` + cascaded `tournament_fixtures`) on new-season rollover while `matches.last_seq` never resets.
 - **Scaling Path (G1):** When scaling beyond 1 instance, `ws/` publishes ball/chat events to Redis pub/sub so any instance can fan out to its connected sockets.
 
 ---
 
 ## 5. Walkthrough Prep Notes
 
-1. **How a reconnecting fan gets missed balls:** Client persists last received `seq` locally and reconnects to `/ws?matchId=<id>&since=<seq>` (or `GET /api/matches/:id/balls?since=<seq>`). Server replays all persisted balls with `seq > since` in ascending order before streaming live balls.
+1. **How a reconnecting fan gets missed balls (without cross-match spam):**
+   - Brand-new visitors omit `since` on `/ws?matchId=demo` and connect **live-only** (loading the current scorecard from `GET /api/matches`).
+   - Automated contract clients sending `?matchId=demo&since=<seq>` receive ascending balls with `seq > since`, capped at `MAX_REPLAY_BALLS=500` (with a `replay_truncated` notice if older rows were skipped).
+   - Returning fans send `?matchId=demo&cycle=<C>&since=<X>` (persisted in `localStorage` with their **Watch / Follow Tournament / Queue** selection). Same-match reconnects replay only `cycle = C`; mid-tournament or post-tournament returns emit `watch_state` (`match_ended_same_tournament`, `tournament_ended`, or `expired`) with zero skipped-match spam and an optional **1 ball/s** paced replay player.
 2. **How we stop the AI from inventing stats:** `POST /api/matches/:id/ask` queries structured aggregates and ball rows from Postgres first, passes only those verified facts in the prompt, and explicitly refuses questions not covered by stored data.
-3. **What breaks first at 100,000 fans:** Single-node WebSocket connection limits / memory and Postgres read contention on reconnect storms; mitigated by Redis pub/sub horizontal WS fan-out (`G1`), in-memory/Redis ring buffer for recent `seq` replay, and connection pooling.
+3. **What breaks first at 100,000 fans:** Single-node WebSocket connection limits / memory and Postgres read contention on reconnect storms; mitigated by Redis pub/sub horizontal WS fan-out (`G1`), `MAX_REPLAY_BALLS` bounded replay, in-memory/Redis ring buffer for recent `seq` replay, and connection pooling.

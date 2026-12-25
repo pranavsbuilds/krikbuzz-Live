@@ -65,6 +65,7 @@ export interface SimulatorServiceOptions {
   hooks?: SimulatorHooks;
   rng?: RngFn;
   retentionCount?: number;
+  tournamentRetentionCount?: number;
   mutex?: KeyedMutex;
   defaultPreOverPauseTicks?: number;
 }
@@ -94,6 +95,7 @@ export class SimulatorService {
   private readonly hooks: SimulatorHooks;
   private readonly rng: RngFn;
   private readonly retentionCount: number;
+  private readonly tournamentRetentionCount: number;
   private readonly defaultPreOverPauseTicks: number;
   private pendingCommentary = new Set<Promise<void>>();
 
@@ -107,6 +109,12 @@ export class SimulatorService {
     this.rng = options.rng ?? Math.random;
     this.retentionCount =
       options.retentionCount ?? Number(process.env.BALL_RETENTION_COUNT ?? 5000);
+    // Keep explicit retentionCount-only callers on legacy ball-level pruning
+    this.tournamentRetentionCount =
+      options.tournamentRetentionCount ??
+      (options.retentionCount !== undefined
+        ? 0
+        : Number(process.env.TOURNAMENT_RETENTION_COUNT ?? 1150));
     this.defaultPreOverPauseTicks =
       options.defaultPreOverPauseTicks ??
       Number(process.env.PRE_OVER_PAUSE_TICKS ?? 3);
@@ -133,6 +141,7 @@ export class SimulatorService {
         if (!match) {
           throw new MatchNotFoundError(matchId);
         }
+        const previousTournamentId = match.tournamentId;
 
         const preEvents: WsMatchEvent[] = [];
         const postEvents: WsMatchEvent[] = [];
@@ -187,6 +196,7 @@ export class SimulatorService {
             overHooks,
             inningsHooks,
             lastSettledOver,
+            previousTournamentId,
           };
         } else if (engineState.phase === "completed") {
           const nextCycle = currentMatch.cycle + 1;
@@ -292,6 +302,7 @@ export class SimulatorService {
             overHooks,
             inningsHooks,
             lastSettledOver,
+            previousTournamentId,
           };
         }
 
@@ -312,6 +323,7 @@ export class SimulatorService {
             overHooks,
             inningsHooks,
             lastSettledOver,
+            previousTournamentId,
           };
         }
 
@@ -540,6 +552,7 @@ export class SimulatorService {
           overHooks,
           inningsHooks,
           lastSettledOver,
+          previousTournamentId,
         };
       });
 
@@ -550,13 +563,29 @@ export class SimulatorService {
         this.broadcast(matchId, evt);
         emittedEvents.push(evt);
 
-        // Rolling ball retention on match rollover (protects Neon Free 1 GB cap; last_seq never resets)
-        if (evt.type === "match_reset" && this.retentionCount > 0) {
-          const minSeqToKeep = committed.match.lastSeq - this.retentionCount + 1;
-          if (minSeqToKeep > 1) {
-            void this.store.pruneBallsBefore(matchId, minSeqToKeep).catch((err) => {
-              console.error(`Ball retention prune failed for ${matchId}:`, err);
-            });
+        // Rolling retention on match rollover (last_seq never resets)
+        if (evt.type === "match_reset") {
+          const isNewSeason =
+            Boolean(committed.previousTournamentId) &&
+            committed.previousTournamentId !== committed.match.tournamentId;
+
+          if (this.tournamentRetentionCount > 0 && isNewSeason) {
+            void this.store
+              .pruneOldestCompletedTournaments(
+                matchId,
+                this.tournamentRetentionCount,
+                committed.match.tournamentId,
+              )
+              .catch((err) => {
+                console.error(`Tournament retention prune failed for ${matchId}:`, err);
+              });
+          } else if (this.tournamentRetentionCount <= 0 && this.retentionCount > 0) {
+            const minSeqToKeep = committed.match.lastSeq - this.retentionCount + 1;
+            if (minSeqToKeep > 1) {
+              void this.store.pruneBallsBefore(matchId, minSeqToKeep).catch((err) => {
+                console.error(`Ball retention prune failed for ${matchId}:`, err);
+              });
+            }
           }
         }
       }

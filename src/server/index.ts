@@ -22,6 +22,7 @@ export interface AppDependencies {
   store?: MatchStore;
   simulatorService?: SimulatorService;
   onActivity?: (matchId?: string) => void;
+  maxReplayBalls?: number;
 }
 
 export function createApp(deps?: AppDependencies): Express {
@@ -39,7 +40,11 @@ export function createApp(deps?: AppDependencies): Express {
   app.use("/api/auth", authRouter);
   app.use(
     "/api/matches",
-    deps?.store ? createMatchesRouter(deps.store, deps.onActivity) : matchesRouter,
+    deps?.store
+      ? createMatchesRouter(deps.store, deps.onActivity, {
+          maxReplayBalls: deps.maxReplayBalls,
+        })
+      : matchesRouter,
   );
   app.use(
     "/api/matches",

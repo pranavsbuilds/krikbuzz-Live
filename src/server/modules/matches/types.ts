@@ -193,11 +193,29 @@ export interface MatchStoreTransaction {
   applyTournamentMutation(mutation: TournamentMutation): Promise<void>;
 }
 
+export interface BallsSinceResult {
+  balls: BallRecord[];
+  truncated: boolean;
+  skippedToSeq: number | null;
+}
+
 export interface MatchStore {
   getMatch(matchId: string): Promise<MatchRecord | null>;
   listMatches(): Promise<MatchRecord[]>;
-  getBallsSince(matchId: string, sinceSeq: number): Promise<BallRecord[]>;
-  getCycleBalls(matchId: string, cycle: number, innings?: 1 | 2): Promise<BallRecord[]>;
+  getBallsSince(matchId: string, sinceSeq: number, limit?: number): Promise<BallRecord[]>;
+  getBallsSinceBounded?(
+    matchId: string,
+    sinceSeq: number,
+    limit: number,
+  ): Promise<BallsSinceResult>;
+  getCycleBalls(
+    matchId: string,
+    cycle: number,
+    innings?: 1 | 2,
+    sinceSeq?: number,
+  ): Promise<BallRecord[]>;
+  getFixtureByCycle(cycle: number): Promise<FixtureRecord | null>;
+  getTournamentById(tournamentId: string): Promise<TournamentRecord | null>;
   getUserPredictions(
     matchId: string,
     cycle: number,
@@ -211,6 +229,11 @@ export interface MatchStore {
     source: CommentarySource,
   ): Promise<void>;
   pruneBallsBefore(matchId: string, minSeqToKeep: number): Promise<number>;
+  pruneOldestCompletedTournaments(
+    matchId: string,
+    keepCompletedCount: number,
+    excludeTournamentId?: string | null,
+  ): Promise<number>;
   getTournamentSnapshot(): Promise<{
     activeSeason: {
       tournament: TournamentRecord;

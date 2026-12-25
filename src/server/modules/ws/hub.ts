@@ -8,9 +8,13 @@ import type {
   NextMatchPreview,
 } from "../matches/types.js";
 import type { InningsSummary } from "../simulator/engine.js";
-import type { TeamSummary } from "../simulator/teams.js";
+import { getTeamById, toTeamSummary, type TeamSummary } from "../simulator/teams.js";
 import type { TossResult } from "../simulator/toss.js";
-import type { TournamentRound } from "../simulator/tournament.js";
+import type {
+  FixtureRecord,
+  TournamentRecord,
+  TournamentRound,
+} from "../simulator/tournament.js";
 
 export interface WsBallMessage {
   type: "ball";
@@ -104,6 +108,63 @@ export interface WsLeaderboardUpdateMessage {
   leaderboard: LeaderboardEntry[];
 }
 
+export interface WsReplayTruncatedMessage {
+  type: "replay_truncated";
+  matchId: string;
+  requestedSince: number;
+  skippedToSeq: number;
+  returnedCount: number;
+}
+
+export type WatchStateReason =
+  | "match_ended_same_tournament"
+  | "tournament_ended"
+  | "expired";
+
+export interface WsWatchStateFixtureSummary {
+  id: string;
+  tournamentId: string;
+  round: TournamentRound;
+  slot: number;
+  teamA: TeamSummary;
+  teamB: TeamSummary;
+  winnerTeamId: string | null;
+  resultSummary: string | null;
+  innings1: InningsSummary | null;
+  innings2: InningsSummary | null;
+  cycle: number | null;
+}
+
+export interface WsWatchStateTournamentSummary {
+  id: string;
+  seasonNumber: number;
+  seasonLabel: string;
+  status: "live" | "completed";
+  championTeamId: string | null;
+  championTeamName: string | null;
+}
+
+export interface WsWatchStateCurrentMatchSummary {
+  cycle: number;
+  tournamentId: string | null;
+  fixtureId: string | null;
+  teamA: TeamSummary;
+  teamB: TeamSummary;
+  status: string;
+  lastSeq: number;
+}
+
+export interface WsWatchStateMessage {
+  type: "watch_state";
+  matchId: string;
+  reason: WatchStateReason;
+  watchedCycle: number;
+  currentCycle: number;
+  fixture?: WsWatchStateFixtureSummary;
+  tournament?: WsWatchStateTournamentSummary;
+  currentMatch?: WsWatchStateCurrentMatchSummary;
+}
+
 export type WsMatchEvent =
   | WsBallMessage
   | WsCommentaryMessage
@@ -111,7 +172,9 @@ export type WsMatchEvent =
   | WsNewInningsMessage
   | WsMatchEndMessage
   | WsMatchResetMessage
-  | WsLeaderboardUpdateMessage;
+  | WsLeaderboardUpdateMessage
+  | WsReplayTruncatedMessage
+  | WsWatchStateMessage;
 
 export function toWsBallMessage(
   ball: BallRecord,
@@ -142,29 +205,79 @@ export function toWsBallMessage(
   };
 }
 
+function mapFixtureSummary(f: FixtureRecord): WsWatchStateFixtureSummary {
+  return {
+    id: f.id,
+    tournamentId: f.tournamentId,
+    round: f.round,
+    slot: f.slot,
+    teamA: toTeamSummary(getTeamById(f.teamAId)),
+    teamB: toTeamSummary(getTeamById(f.teamBId)),
+    winnerTeamId: f.winnerTeamId,
+    resultSummary: f.resultSummary,
+    innings1: f.innings1,
+    innings2: f.innings2,
+    cycle: f.cycle,
+  };
+}
+
+function mapTournamentSummary(t: TournamentRecord): WsWatchStateTournamentSummary {
+  return {
+    id: t.id,
+    seasonNumber: t.seasonNumber,
+    seasonLabel: t.seasonLabel,
+    status: t.status,
+    championTeamId: t.championTeamId,
+    championTeamName: t.championTeamName,
+  };
+}
+
+function resolveMaxReplayBalls(explicit?: number): number {
+  if (explicit !== undefined && Number.isFinite(explicit) && explicit > 0) {
+    return Math.floor(explicit);
+  }
+  const envVal = Number(process.env.MAX_REPLAY_BALLS);
+  return Number.isFinite(envVal) && envVal > 0 ? Math.floor(envVal) : 500;
+}
+
+export type WsHubStore = Pick<MatchStore, "getBallsSince"> &
+  Partial<
+    Pick<
+      MatchStore,
+      | "getMatch"
+      | "getBallsSinceBounded"
+      | "getCycleBalls"
+      | "getFixtureByCycle"
+      | "getTournamentById"
+    >
+  >;
+
 interface ReplayEntry {
   socket: WebSocket;
   buffer: WsMatchEvent[];
 }
 
 export interface MatchWsHubOptions {
-  store?: Pick<MatchStore, "getBallsSince">;
+  store?: WsHubStore;
   onActivity?: (matchId: string) => void;
+  maxReplayBalls?: number;
 }
 
 export class MatchWsHub {
   private wss: WebSocketServer | null = null;
   private liveClients = new Map<string, Set<WebSocket>>();
   private replayingClients = new Map<string, Set<ReplayEntry>>();
-  private store?: Pick<MatchStore, "getBallsSince">;
+  private store?: WsHubStore;
   private onActivity?: (matchId: string) => void;
+  private readonly maxReplayBalls: number;
 
   constructor(options?: MatchWsHubOptions) {
     this.store = options?.store;
     this.onActivity = options?.onActivity;
+    this.maxReplayBalls = resolveMaxReplayBalls(options?.maxReplayBalls);
   }
 
-  setStore(store: Pick<MatchStore, "getBallsSince">): void {
+  setStore(store: WsHubStore): void {
     this.store = store;
   }
 
@@ -183,12 +296,20 @@ export class MatchWsHub {
       const url = new URL(req.url ?? "/ws", "http://localhost");
       const matchId = url.searchParams.get("matchId")?.trim() || "demo";
       const sinceParam = url.searchParams.get("since");
+      const cycleParam = url.searchParams.get("cycle");
+
       const parsedSince =
         sinceParam !== null && /^\d+$/.test(sinceParam.trim())
           ? Number(sinceParam.trim())
-          : 0;
+          : null;
+      const parsedCycle =
+        cycleParam !== null &&
+        /^\d+$/.test(cycleParam.trim()) &&
+        Number(cycleParam.trim()) >= 1
+          ? Number(cycleParam.trim())
+          : null;
 
-      this.handleConnection(socket, matchId, parsedSince);
+      void this.handleConnection(socket, matchId, parsedSince, parsedCycle);
     });
 
     return wss;
@@ -203,13 +324,14 @@ export class MatchWsHub {
   private async handleConnection(
     socket: WebSocket,
     matchId: string,
-    sinceSeq: number,
+    sinceSeq: number | null,
+    watchedCycle: number | null,
   ): Promise<void> {
     this.onActivity?.(matchId);
     this.safeSend(socket, { type: "connected", matchId, status: "ok" });
 
-    // If no store attached yet, subscribe directly to live updates
-    if (!this.store) {
+    // Missing `since` defaults to live-only (no full-history replay dump).
+    if (!this.store || sinceSeq === null) {
       this.addLiveClient(matchId, socket);
       socket.on("close", () => this.removeClient(matchId, socket));
       return;
@@ -231,29 +353,141 @@ export class MatchWsHub {
     socket.on("close", onClose);
 
     try {
-      // 2. Replay all missed persisted balls in ascending seq order
-      const missed = await this.store.getBallsSince(matchId, sinceSeq);
       let lastSentSeq = sinceSeq;
+      let dropBufferedCycleBalls = false;
 
-      for (const ball of missed) {
-        if (socket.readyState !== WebSocket.OPEN) return;
-        this.safeSend(socket, toWsBallMessage(ball));
-        if (ball.seq > lastSentSeq) {
-          lastSentSeq = ball.seq;
+      if (watchedCycle !== null && this.store.getMatch) {
+        const match = await this.store.getMatch(matchId);
+
+        if (!match || watchedCycle === match.cycle) {
+          // Case 1: Same match — replay missed deliveries for this cycle only
+          const missed = this.store.getCycleBalls
+            ? await this.store.getCycleBalls(matchId, watchedCycle, undefined, sinceSeq)
+            : await this.store.getBallsSince(matchId, sinceSeq, this.maxReplayBalls);
+
+          for (const ball of missed) {
+            if (socket.readyState !== WebSocket.OPEN) return;
+            this.safeSend(socket, toWsBallMessage(ball));
+            if (ball.seq > lastSentSeq) {
+              lastSentSeq = ball.seq;
+            }
+          }
+        } else {
+          // Fan's watched match already finished or was pruned — never spam skipped balls
+          dropBufferedCycleBalls = true;
+          lastSentSeq = Math.max(lastSentSeq, match.lastSeq);
+
+          const currentMatch: WsWatchStateCurrentMatchSummary = {
+            cycle: match.cycle,
+            tournamentId: match.tournamentId,
+            fixtureId: match.fixtureId,
+            teamA: toTeamSummary(getTeamById(match.teamAId)),
+            teamB: toTeamSummary(getTeamById(match.teamBId)),
+            status: match.status,
+            lastSeq: match.lastSeq,
+          };
+
+          const watchedFixture =
+            watchedCycle < match.cycle && this.store.getFixtureByCycle
+              ? await this.store.getFixtureByCycle(watchedCycle)
+              : null;
+
+          if (!watchedFixture) {
+            // Case 4: Watched match no longer retained (or invalid future cycle)
+            this.safeSend(socket, {
+              type: "watch_state",
+              matchId,
+              reason: "expired",
+              watchedCycle,
+              currentCycle: match.cycle,
+              currentMatch,
+            } satisfies WsWatchStateMessage);
+          } else if (
+            match.tournamentId &&
+            watchedFixture.tournamentId === match.tournamentId
+          ) {
+            // Case 2a: Returned during the same tournament
+            this.safeSend(socket, {
+              type: "watch_state",
+              matchId,
+              reason: "match_ended_same_tournament",
+              watchedCycle,
+              currentCycle: match.cycle,
+              fixture: mapFixtureSummary(watchedFixture),
+              currentMatch,
+            } satisfies WsWatchStateMessage);
+          } else {
+            // Case 2b: Returned after the watched tournament ended
+            const watchedTournament = this.store.getTournamentById
+              ? await this.store.getTournamentById(watchedFixture.tournamentId)
+              : null;
+            this.safeSend(socket, {
+              type: "watch_state",
+              matchId,
+              reason: "tournament_ended",
+              watchedCycle,
+              currentCycle: match.cycle,
+              fixture: mapFixtureSummary(watchedFixture),
+              ...(watchedTournament
+                ? { tournament: mapTournamentSummary(watchedTournament) }
+                : {}),
+              currentMatch,
+            } satisfies WsWatchStateMessage);
+          }
+        }
+      } else if (this.store.getBallsSinceBounded) {
+        // Unscoped ?since=<seq> (automated contract tests) — bounded ascending replay
+        const bounded = await this.store.getBallsSinceBounded(
+          matchId,
+          sinceSeq,
+          this.maxReplayBalls,
+        );
+        if (bounded.truncated && bounded.skippedToSeq !== null) {
+          this.safeSend(socket, {
+            type: "replay_truncated",
+            matchId,
+            requestedSince: sinceSeq,
+            skippedToSeq: bounded.skippedToSeq,
+            returnedCount: bounded.balls.length,
+          } satisfies WsReplayTruncatedMessage);
+        }
+        for (const ball of bounded.balls) {
+          if (socket.readyState !== WebSocket.OPEN) return;
+          this.safeSend(socket, toWsBallMessage(ball));
+          if (ball.seq > lastSentSeq) {
+            lastSentSeq = ball.seq;
+          }
+        }
+      } else {
+        // Legacy fallback store adapter without bounded query helper
+        const missed = await this.store.getBallsSince(
+          matchId,
+          sinceSeq,
+          this.maxReplayBalls,
+        );
+        for (const ball of missed) {
+          if (socket.readyState !== WebSocket.OPEN) return;
+          this.safeSend(socket, toWsBallMessage(ball));
+          if (ball.seq > lastSentSeq) {
+            lastSentSeq = ball.seq;
+          }
         }
       }
 
-      // 3. Drain buffered live events, dropping any ball already replayed (seq <= lastSentSeq)
+      // 3. Drain buffered live events, dropping already-replayed balls (or skipped-match balls)
       while (entry.buffer.length > 0) {
         if (socket.readyState !== WebSocket.OPEN) return;
         const evt = entry.buffer.shift()!;
-        if (evt.type === "ball" && evt.seq <= lastSentSeq) {
-          continue;
-        }
-        this.safeSend(socket, evt);
-        if (evt.type === "ball" && evt.seq > lastSentSeq) {
+        if (evt.type === "ball") {
+          if (dropBufferedCycleBalls && evt.cycle !== watchedCycle) {
+            continue;
+          }
+          if (evt.seq <= lastSentSeq) {
+            continue;
+          }
           lastSentSeq = evt.seq;
         }
+        this.safeSend(socket, evt);
       }
 
       // 4. Promote socket to live subscriber set

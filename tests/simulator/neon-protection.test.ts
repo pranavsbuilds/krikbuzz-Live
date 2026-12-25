@@ -9,6 +9,7 @@ import { PgMatchStore } from "../../src/server/modules/matches/pg-store.js";
 import {
   DemoSimulatorLoop,
   SimulatorService,
+  parseIdleTimeoutMs,
 } from "../../src/server/modules/simulator/index.js";
 
 const TEST_SECRET = "neon-protection-test-secret";
@@ -157,5 +158,43 @@ describe("Neon Free protection: idle-gated loop & rolling ball retention", () =>
       "DELETE FROM balls WHERE match_id = $1 AND seq < $2",
       ["demo", 5001],
     );
+  });
+
+  it("defaults SIM_IDLE_TIMEOUT_MS to 0 so DemoSimulatorLoop never pauses when unset or invalid", async () => {
+    expect(parseIdleTimeoutMs(undefined)).toBe(0);
+    expect(parseIdleTimeoutMs("")).toBe(0);
+    expect(parseIdleTimeoutMs("0")).toBe(0);
+    expect(parseIdleTimeoutMs("-100")).toBe(0);
+    expect(parseIdleTimeoutMs("not-a-number")).toBe(0);
+    expect(parseIdleTimeoutMs("180000")).toBe(180000);
+
+    const origEnv = process.env.SIM_IDLE_TIMEOUT_MS;
+    delete process.env.SIM_IDLE_TIMEOUT_MS;
+
+    const store = new MemoryMatchStore();
+    await seedDemoMatch(store);
+    const service = new SimulatorService({
+      store,
+      broadcast: () => undefined,
+      commentaryGenerator: async () => ({ commentary: "Line", source: "fallback" }),
+    });
+    const loop = new DemoSimulatorLoop(service, {
+      matchId: DEMO_MATCH_ID,
+      intervalMs: 25,
+      getActiveClients: () => 0,
+    });
+
+    try {
+      loop.start();
+      await new Promise((r) => setTimeout(r, 110));
+      expect(loop.isPausedForIdle()).toBe(false);
+      expect((await store.getMatch(DEMO_MATCH_ID))!.lastSeq).toBeGreaterThanOrEqual(2);
+    } finally {
+      loop.stop();
+      await service.flushCommentary();
+      if (origEnv !== undefined) {
+        process.env.SIM_IDLE_TIMEOUT_MS = origEnv;
+      }
+    }
   });
 });

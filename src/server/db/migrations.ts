@@ -42,6 +42,10 @@ CREATE TABLE IF NOT EXISTS tournament_fixtures (
   UNIQUE (tournament_id, round, slot)
 );
 
+CREATE INDEX IF NOT EXISTS idx_tournament_fixtures_cycle
+  ON tournament_fixtures (cycle)
+  WHERE cycle IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS matches (
   id                 TEXT PRIMARY KEY,
   title              TEXT NOT NULL,
@@ -93,7 +97,7 @@ CREATE TABLE IF NOT EXISTS balls (
   UNIQUE (match_id, seq)
 );
 
-CREATE INDEX IF NOT EXISTS idx_balls_match_seq ON balls (match_id, seq);
+DROP INDEX IF EXISTS idx_balls_match_seq;
 CREATE INDEX IF NOT EXISTS idx_balls_match_cycle_innings ON balls (match_id, cycle, innings, seq);
 
 CREATE TABLE IF NOT EXISTS predictions (
