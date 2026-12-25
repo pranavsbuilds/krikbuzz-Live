@@ -1,5 +1,12 @@
 import express, { type Express } from "express";
-import { authRouter } from "./modules/auth/index.js";
+import {
+  authRouter,
+  createAdminRouter,
+  createAuthGuards,
+  createAuthRouter,
+  type IpRateLimiter,
+  type UserStore,
+} from "./modules/auth/index.js";
 import {
   createMatchesRouter,
   createTournamentRouter,
@@ -20,14 +27,21 @@ import {
 
 export interface AppDependencies {
   store?: MatchStore;
+  userStore?: UserStore;
   simulatorService?: SimulatorService;
   onActivity?: (matchId?: string) => void;
   maxReplayBalls?: number;
+  trustProxy?: number | boolean;
+  rateLimiter?: IpRateLimiter;
 }
 
 export function createApp(deps?: AppDependencies): Express {
   const app = express();
 
+  app.set(
+    "trust proxy",
+    deps?.trustProxy ?? (process.env.NODE_ENV === "production" ? 1 : false),
+  );
   app.use(express.json());
 
   // Required contract: GET /api/health -> { "status": "ok" }
@@ -36,8 +50,19 @@ export function createApp(deps?: AppDependencies): Express {
     res.json({ status: "ok" });
   });
 
-  // Modular monolith route mounts
-  app.use("/api/auth", authRouter);
+  // Modular monolith route mounts (/api/auth & /api/admin intentionally skip onActivity)
+  app.use(
+    "/api/auth",
+    deps?.userStore
+      ? createAuthRouter({
+          userStore: deps.userStore,
+          rateLimiter: deps.rateLimiter,
+        })
+      : authRouter,
+  );
+  if (deps?.userStore) {
+    app.use("/api/admin", createAdminRouter({ userStore: deps.userStore }));
+  }
   app.use(
     "/api/matches",
     deps?.store
@@ -58,6 +83,10 @@ export function createApp(deps?: AppDependencies): Express {
   );
   app.use("/api/matches", chatRouter);
   app.use("/api/matches", aiRouter);
+  if (deps?.userStore && deps?.simulatorService) {
+    const guards = createAuthGuards(deps.userStore);
+    app.post("/api/matches/:id/simulate", guards.requireAdmin);
+  }
   app.use(
     "/api/matches",
     deps?.simulatorService

@@ -81,9 +81,9 @@
   - `src/server/server.ts` uses `resolveDatabaseUrl()` (prefers `SUPABASE_DATABASE_URL`, falls back to `DATABASE_URL`), reuses `getPool()`, seeds root admin, and runs `pruneStaleInvites` once at boot.
   - `/api/auth/*`, `/api/admin/*`, and `/api/health` do **not** call `onActivity`.
 - **Gate ✅:**
-  - [ ] `npx vitest run tests/auth/api.test.ts tests/auth/store.test.ts tests/auth/jwt.test.ts` passes
-  - [ ] `npm run typecheck` passes
-  - [ ] Commit: `feat(auth): add signup, login, me, and root-admin invite APIs (M1.3)`
+  - [x] `npx vitest run tests/auth/api.test.ts tests/auth/store.test.ts tests/auth/jwt.test.ts` passes
+  - [x] `npm run typecheck` passes
+  - [x] Commit: `feat(auth): add signup, login, me, and root-admin invite APIs (M1.3)`
 
 ---
 
@@ -171,7 +171,7 @@
 | :--- | :--- | :---: | :--- | :---: | :---: |
 | M1.1 | Schema, `UserStore` Adapters, Invite Pruning & Root Admin Seed | ✅ Done | Gemini Helium (Extra High) | 4 | 2 |
 | M1.2 | JWT Claim Update & `requireRootAdmin` Guard | ✅ Done | Gemini Helium (High) | 0 | 3 |
-| M1.3 | Auth & Admin-Invite REST API (Pooler-Safe & Render-Safe) | ⏳ Next | Gemini Helium (High) | 2 | 3 |
-| M1.4 | Integration Testing & Connectivity Gate | — | Gemini Helium (High) | 1 | 0 |
+| M1.3 | Auth & Admin-Invite REST API (Pooler-Safe & Render-Safe) | ✅ Done | Gemini Helium (High) | 2 | 3 |
+| M1.4 | Integration Testing & Connectivity Gate | ⏳ Next | Gemini Helium (High) | 1 | 0 |
 | M1.5 | Auth UI Pages & Minimal `/admin` Page | — | Gemini Helium (Medium) | 5 | 1 |
 | M1.6 | Final Complete System Test Gate & Docs Sync | — | Gemini Helium (Low) | 0 | 1 |
