@@ -1,5 +1,11 @@
-import { randomBytes, scryptSync } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { Pool } from "pg";
+import { hashPassword, verifyPassword } from "../modules/auth/jwt.js";
+import {
+  ROOT_ADMIN_SEED_ID,
+  type UserRecord,
+  type UserStore,
+} from "../modules/auth/types.js";
 import type { MatchRecord, MatchStore } from "../modules/matches/types.js";
 import { createInitialMatchState } from "../modules/simulator/engine.js";
 import { getTeamById, loadTeamSheet } from "../modules/simulator/teams.js";
@@ -7,10 +13,14 @@ import { createBootTournament } from "../modules/simulator/tournament.js";
 
 export const DEMO_MATCH_ID = "demo";
 
-function hashSeedPassword(password: string): string {
-  const salt = randomBytes(16).toString("hex");
-  const derived = scryptSync(password, salt, 64).toString("hex");
-  return `scrypt:${salt}:${derived}`;
+function isRootAdminRow(row: {
+  id: string;
+  role: string;
+  isRootAdmin: boolean;
+}): boolean {
+  return (
+    row.isRootAdmin || (row.id === ROOT_ADMIN_SEED_ID && row.role === "admin")
+  );
 }
 
 /**
@@ -68,19 +78,150 @@ export async function seedDemoMatch(store: MatchStore): Promise<MatchRecord> {
 }
 
 /**
- * Optional env-driven admin user seed (ADMIN_EMAIL / ADMIN_PASSWORD).
- * Never uses hardcoded credentials.
+ * Env-driven root admin sync (ADMIN_EMAIL / ADMIN_PASSWORD).
+ * - Root admin email and password are immutable via the app and managed only via server env.
+ * - Never promotes an existing fan or non-root user: if ADMIN_EMAIL collides with one,
+ *   logs a clear error and skips sync without crashing server boot.
+ * - Upgrades a legacy pre-M1 seed-admin row (id='seed-admin', role='admin') to is_root_admin=true.
  */
-export async function seedAdminUserFromEnv(pool: Pool): Promise<void> {
-  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
-  const password = process.env.ADMIN_PASSWORD;
+export async function seedAdminUserFromEnv(
+  pool: Pool,
+  env: Record<string, string | undefined> = process.env,
+): Promise<void> {
+  const email = env.ADMIN_EMAIL?.trim().toLowerCase();
+  const password = env.ADMIN_PASSWORD;
   if (!email || !password) return;
 
-  const passwordHash = hashSeedPassword(password);
-  await pool.query(
-    `INSERT INTO users (id, email, password_hash, name, role)
-     VALUES ($1, $2, $3, $4, 'admin')
-     ON CONFLICT (email) DO NOTHING`,
-    ["seed-admin", email, passwordHash, "Admin"],
+  const emailRes = await pool.query(
+    `SELECT id, email, password_hash, role, is_root_admin
+     FROM users
+     WHERE email = $1
+     LIMIT 1`,
+    [email],
   );
+  const emailOwner = emailRes.rows[0] as
+    | {
+        id: string;
+        email: string;
+        password_hash: string;
+        role: string;
+        is_root_admin: boolean;
+      }
+    | undefined;
+
+  if (
+    emailOwner &&
+    !isRootAdminRow({
+      id: String(emailOwner.id),
+      role: String(emailOwner.role),
+      isRootAdmin: Boolean(emailOwner.is_root_admin),
+    })
+  ) {
+    console.error(
+      `[seed] Skipping root admin sync: ADMIN_EMAIL (${email}) collides with existing non-root user (role=${String(emailOwner.role)}). Existing users are never promoted to admin.`,
+    );
+    return;
+  }
+
+  const rootRes = await pool.query(
+    `SELECT id, email, password_hash, role, is_root_admin
+     FROM users
+     WHERE is_root_admin = true OR (id = $1 AND role = 'admin')
+     ORDER BY is_root_admin DESC, created_at ASC
+     LIMIT 1`,
+    [ROOT_ADMIN_SEED_ID],
+  );
+  const existingRoot = rootRes.rows[0] as
+    | {
+        id: string;
+        email: string;
+        password_hash: string;
+        role: string;
+        is_root_admin: boolean;
+      }
+    | undefined;
+
+  if (existingRoot) {
+    const passwordMatches = verifyPassword(
+      password,
+      String(existingRoot.password_hash),
+    );
+    const needsUpdate =
+      String(existingRoot.email) !== email ||
+      String(existingRoot.role) !== "admin" ||
+      !Boolean(existingRoot.is_root_admin) ||
+      !passwordMatches;
+    if (!needsUpdate) return;
+
+    const nextHash = passwordMatches
+      ? String(existingRoot.password_hash)
+      : hashPassword(password);
+    await pool.query(
+      `UPDATE users
+       SET email = $2, password_hash = $3, role = 'admin', is_root_admin = true
+       WHERE id = $1`,
+      [String(existingRoot.id), email, nextHash],
+    );
+    return;
+  }
+
+  const seedIdRes = await pool.query(
+    `SELECT 1 FROM users WHERE id = $1 LIMIT 1`,
+    [ROOT_ADMIN_SEED_ID],
+  );
+  const id = (seedIdRes.rowCount ?? 0) > 0 ? randomUUID() : ROOT_ADMIN_SEED_ID;
+  const passwordHash = hashPassword(password);
+  await pool.query(
+    `INSERT INTO users (id, email, password_hash, name, role, is_root_admin)
+     VALUES ($1, $2, $3, $4, 'admin', true)`,
+    [id, email, passwordHash, "Admin"],
+  );
+}
+
+/**
+ * Same env-only root admin sync and no-fan-promotion rules for zero-DB dev mode
+ * using MemoryUserStore (or any UserStore implementation).
+ */
+export async function seedAdminUserInStore(
+  store: UserStore,
+  env: Record<string, string | undefined> = process.env,
+): Promise<UserRecord | null> {
+  const email = env.ADMIN_EMAIL?.trim().toLowerCase();
+  const password = env.ADMIN_PASSWORD;
+  if (!email || !password) return null;
+
+  const emailOwner = await store.findByEmail(email);
+  if (emailOwner && !isRootAdminRow(emailOwner)) {
+    console.error(
+      `[seed] Skipping root admin sync: ADMIN_EMAIL (${email}) collides with existing non-root user (role=${emailOwner.role}). Existing users are never promoted to admin.`,
+    );
+    return null;
+  }
+
+  const existingRoot = await store.findRootAdmin();
+  if (existingRoot) {
+    const passwordMatches = verifyPassword(password, existingRoot.passwordHash);
+    const needsUpdate =
+      existingRoot.email !== email ||
+      existingRoot.role !== "admin" ||
+      !existingRoot.isRootAdmin ||
+      !passwordMatches;
+    if (!needsUpdate) return existingRoot;
+
+    return store.updateRootAdmin(existingRoot.id, {
+      email,
+      passwordHash: passwordMatches ? undefined : hashPassword(password),
+    });
+  }
+
+  const idOwner = await store.findById(ROOT_ADMIN_SEED_ID);
+  const id = idOwner ? randomUUID() : ROOT_ADMIN_SEED_ID;
+  return store.createUser({
+    id,
+    email,
+    passwordHash: hashPassword(password),
+    name: "Admin",
+    role: "admin",
+    isRootAdmin: true,
+  });
 }

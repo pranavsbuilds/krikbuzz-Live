@@ -23,15 +23,15 @@
   - Preserve existing `DROP INDEX IF EXISTS idx_balls_match_seq;` and `idx_tournament_fixtures_cycle` unchanged.
   - `ALTER TABLE users ADD COLUMN IF NOT EXISTS is_root_admin BOOLEAN NOT NULL DEFAULT false;`
   - `admin_invites` stores only SHA-256 `token_hash`, never raw tokens, with `ON DELETE SET NULL` on `created_by` and `used_by` so deleting an invited admin never hits FK violation `23503`.
-  - `acceptInviteAtomic` receives a pre-hashed `passwordHash` so `scryptSync` never executes inside a Postgres transaction (`PG_POOL_MAX=10`).
+  - `acceptInviteAtomic` receives a pre-hashed `passwordHash` so `scryptSync` never executes inside a Postgres transaction (`PG_POOL_MAX=10`), and rejects any email that already exists (no existing fan can ever be promoted to admin).
   - `PgUserStore` acquires `pg_advisory_xact_lock(hashtext('krikbuzz_admin_cap'))` (transaction-pooler safe) + `FOR UPDATE` on the invite row; `MemoryUserStore` imports `KeyedMutex` read-only from `src/server/modules/simulator/mutex.ts` using key `"auth"`.
   - `pruneStaleInvites(cutoffIso)` deletes used/expired rows older than `INVITE_RETENTION_DAYS = 7` without touching active pending invites, `users`, or tournament retention tables.
   - `deleteInvitedAdmin` throws `RootAdminProtectedError` if `is_root_admin === true`, and clears memory invite references on delete.
-  - `seedAdminUserFromEnv(pool)` promotes matching `ADMIN_EMAIL` to `is_root_admin = true` and avoids PK collision if `"seed-admin"` belongs to a previous email; add `seedAdminUserInStore(store)` for zero-DB dev mode.
+  - `seedAdminUserFromEnv(pool)` treats `ADMIN_EMAIL` / `ADMIN_PASSWORD` as the immutable env-only source of truth for the root admin row (`is_root_admin = true` or legacy `id = 'seed-admin' AND role = 'admin'`), syncing `email` and `password_hash` on restart (skipping hash rewrite if password already matches). If `ADMIN_EMAIL` collides with an existing non-root user (`role = 'fan'` or invited admin), log a clear error and skip sync without crashing boot — never promote a fan. Mirror the exact same rules in `seedAdminUserInStore(store)` for zero-DB dev mode.
 - **Gate ✅:**
-  - [ ] `npx vitest run tests/auth/store.test.ts` passes
-  - [ ] `npm run typecheck` passes
-  - [ ] Commit: `feat(auth): add UserStore adapters, admin_invites schema with pruning, and root admin seed (M1.1)`
+  - [x] `npx vitest run tests/auth/store.test.ts` passes
+  - [x] `npm run typecheck` passes
+  - [x] Commit: `feat(auth): add UserStore adapters, admin_invites schema with pruning, and root admin seed (M1.1)`
 
 ---
 
@@ -169,8 +169,8 @@
 
 | # | Milestone | Status | Model | New Files | Modified Files |
 | :--- | :--- | :---: | :--- | :---: | :---: |
-| M1.1 | Schema, `UserStore` Adapters, Invite Pruning & Root Admin Seed | Next | Gemini Helium (Extra High) | 4 | 2 |
-| M1.2 | JWT Claim Update & `requireRootAdmin` Guard | — | Gemini Helium (High) | 0 | 3 |
+| M1.1 | Schema, `UserStore` Adapters, Invite Pruning & Root Admin Seed | ✅ Done | Gemini Helium (Extra High) | 4 | 2 |
+| M1.2 | JWT Claim Update & `requireRootAdmin` Guard | ⏳ Next | Gemini Helium (High) | 0 | 3 |
 | M1.3 | Auth & Admin-Invite REST API (Pooler-Safe & Render-Safe) | — | Gemini Helium (High) | 2 | 3 |
 | M1.4 | Integration Testing & Connectivity Gate | — | Gemini Helium (High) | 1 | 0 |
 | M1.5 | Auth UI Pages & Minimal `/admin` Page | — | Gemini Helium (Medium) | 5 | 1 |
