@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildPoolConfig } from "../../src/server/db/index.js";
+import { buildPoolConfig, resolveDatabaseUrl } from "../../src/server/db/index.js";
 
 describe("DB pool & SSL configuration", () => {
   it("strips sslmode and sets rejectUnauthorized: false for Supabase pooler with ?sslmode=require", () => {
@@ -90,5 +90,23 @@ describe("DB pool & SSL configuration", () => {
     expect(invalid.max).toBe(10);
     expect(invalid.idleTimeoutMillis).toBe(30_000);
     expect(invalid.connectionTimeoutMillis).toBe(10_000);
+  });
+
+  it("prefers SUPABASE_DATABASE_URL over DATABASE_URL when both are set", () => {
+    expect(
+      resolveDatabaseUrl({
+        SUPABASE_DATABASE_URL: "postgresql://sb@aws-0-ap-south-1.pooler.supabase.com:5432/postgres",
+        DATABASE_URL: "postgresql://neon@ep-test.aws.neon.tech/neondb",
+      }),
+    ).toBe("postgresql://sb@aws-0-ap-south-1.pooler.supabase.com:5432/postgres");
+
+    expect(
+      resolveDatabaseUrl({
+        SUPABASE_DATABASE_URL: "  ",
+        DATABASE_URL: "postgresql://neon@ep-test.aws.neon.tech/neondb",
+      }),
+    ).toBe("postgresql://neon@ep-test.aws.neon.tech/neondb");
+
+    expect(resolveDatabaseUrl({})).toBeUndefined();
   });
 });

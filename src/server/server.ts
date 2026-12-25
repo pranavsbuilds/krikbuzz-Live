@@ -1,7 +1,7 @@
-import "dotenv/config";
+import "./env.js";
 import http from "node:http";
 import next from "next";
-import { getPool, closePool } from "./db/index.js";
+import { closePool, getPool, resolveDatabaseUrl } from "./db/index.js";
 import { runMigrations } from "./db/migrations.js";
 import { DEMO_MATCH_ID, seedAdminUserFromEnv, seedDemoMatch } from "./db/seed.js";
 import { createApp } from "./index.js";
@@ -23,7 +23,7 @@ const tournamentRetentionCount = Number(process.env.TOURNAMENT_RETENTION_COUNT ?
 const maxReplayBalls = Number(process.env.MAX_REPLAY_BALLS ?? 500);
 
 async function initStore(): Promise<MatchStore> {
-  if (process.env.DATABASE_URL) {
+  if (resolveDatabaseUrl()) {
     const pool = getPool();
     await runMigrations(pool);
     await seedAdminUserFromEnv(pool);

@@ -106,9 +106,18 @@ export function buildPoolConfig(
   return config;
 }
 
+export function resolveDatabaseUrl(
+  env: Record<string, string | undefined> = process.env,
+): string | undefined {
+  const supabaseUrl = env.SUPABASE_DATABASE_URL?.trim();
+  if (supabaseUrl) return supabaseUrl;
+  const dbUrl = env.DATABASE_URL?.trim();
+  return dbUrl || undefined;
+}
+
 export function getPool(): Pool {
   if (!pool) {
-    const connectionString = process.env.DATABASE_URL;
+    const connectionString = resolveDatabaseUrl();
     if (!connectionString) {
       throw new Error("DATABASE_URL is not configured");
     }
