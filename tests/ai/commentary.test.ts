@@ -628,4 +628,137 @@ describe("BS-M5 / M6: createCommentaryGenerator", () => {
       }
     }
   });
+
+  it("calls Groq endpoint with Bearer auth and default model, handles 429, timeout, and ungrounded numbers", async () => {
+    const okFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        choices: [{ message: { content: "WICKET! Bumrah removes Kohli (18/1)." } }],
+      }),
+    }) as unknown as typeof fetch;
+
+    const gen = createCommentaryGenerator({
+      provider: "groq",
+      groqApiKey: "gsk-test-key",
+      fetchFn: okFetch,
+    });
+
+    const wicketBall: BallCommentaryInput = {
+      ...sampleBall,
+      runsOffBat: 0,
+      totalRuns: 0,
+      isWicket: true,
+      dismissalType: "bowled",
+      scoreWickets: 1,
+    };
+
+    const okRes = await gen(wicketBall);
+    expect(okRes).toEqual({
+      commentary: "WICKET! Bumrah removes Kohli (18/1).",
+      source: "llm",
+    });
+    expect(okFetch).toHaveBeenCalledTimes(1);
+    const [url, init] = (okFetch as ReturnType<typeof vi.fn>).mock.calls[0] as [
+      string,
+      RequestInit,
+    ];
+    expect(url).toBe("https://api.groq.com/openai/v1/chat/completions");
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer gsk-test-key");
+    const parsedBody = JSON.parse(String(init.body)) as { model: string };
+    expect(parsedBody.model).toBe("openai/gpt-oss-20b");
+
+    // 429 fallback
+    const rateLimitedFetch = vi.fn().mockResolvedValue({
+      ok: false,
+      status: 429,
+      json: async () => ({ error: "rate limited" }),
+    }) as unknown as typeof fetch;
+    const gen429 = createCommentaryGenerator({
+      provider: "groq",
+      groqApiKey: "gsk-test-key",
+      fetchFn: rateLimitedFetch,
+    });
+    const res429 = await gen429(wicketBall);
+    expect(res429.source).toBe("fallback");
+    expect(res429.commentary).toContain("WICKET!");
+
+    // Timeout fallback
+    const slowFetch = vi.fn(
+      () => new Promise<Response>(() => {}),
+    ) as unknown as typeof fetch;
+    const genSlow = createCommentaryGenerator({
+      provider: "groq",
+      groqApiKey: "gsk-test-key",
+      timeoutMs: 30,
+      fetchFn: slowFetch,
+    });
+    const resSlow = await genSlow(wicketBall);
+    expect(resSlow.source).toBe("fallback");
+
+    // Ungrounded number rejection
+    const hallucinatedFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        choices: [{ message: { content: "WICKET! A 148 kmph rocket!" } }],
+      }),
+    }) as unknown as typeof fetch;
+    const genBad = createCommentaryGenerator({
+      provider: "groq",
+      groqApiKey: "gsk-test-key",
+      fetchFn: hallucinatedFetch,
+    });
+    const resBad = await genBad(wicketBall);
+    expect(resBad.source).toBe("fallback");
+    expect(resBad.commentary).not.toContain("148");
+  });
+
+  it("prefers COMMENTARY_PROVIDER over AI_PROVIDER and defaults to groq when GROQ_API_KEY is set", async () => {
+    const prevEnv = {
+      COMMENTARY_PROVIDER: process.env.COMMENTARY_PROVIDER,
+      AI_PROVIDER: process.env.AI_PROVIDER,
+      GROQ_API_KEY: process.env.GROQ_API_KEY,
+      GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+      OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
+    };
+
+    try {
+      process.env.COMMENTARY_PROVIDER = "groq";
+      process.env.AI_PROVIDER = "gemini";
+      process.env.GROQ_API_KEY = "gsk-split";
+      process.env.GEMINI_API_KEY = "gem-split";
+      process.env.OPENROUTER_API_KEY = "or-split";
+
+      const fetchSpy = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          choices: [{ message: { content: "Split-routed Groq line." } }],
+        }),
+      }) as unknown as typeof fetch;
+
+      const splitGen = createCommentaryGenerator({
+        aiOutcomes: "all",
+        fetchFn: fetchSpy,
+      });
+      const res = await splitGen(sampleBall);
+      expect(res).toEqual({
+        commentary: "Split-routed Groq line.",
+        source: "llm",
+      });
+      const [calledUrl] = (fetchSpy as ReturnType<typeof vi.fn>).mock.calls[0] as [string];
+      expect(calledUrl).toBe("https://api.groq.com/openai/v1/chat/completions");
+
+      // Default (no provider env) prefers groq over openrouter/gemini
+      delete process.env.COMMENTARY_PROVIDER;
+      delete process.env.AI_PROVIDER;
+      const defaultRes = await splitGen(sampleBall);
+      expect(defaultRes.source).toBe("llm");
+      const [defaultUrl] = (fetchSpy as ReturnType<typeof vi.fn>).mock.calls[1] as [string];
+      expect(defaultUrl).toBe("https://api.groq.com/openai/v1/chat/completions");
+    } finally {
+      for (const [k, v] of Object.entries(prevEnv)) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  });
 });

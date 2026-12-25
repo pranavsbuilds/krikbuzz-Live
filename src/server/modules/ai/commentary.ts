@@ -12,6 +12,8 @@ export interface CommentaryResult {
 
 export interface CommentaryGeneratorConfig {
   provider?: string;
+  groqApiKey?: string;
+  groqModel?: string;
   geminiApiKey?: string;
   geminiModel?: string;
   openrouterApiKey?: string;
@@ -38,6 +40,7 @@ export const DEFAULT_COMMENTARY_TIMEOUT_MS = 1500;
 export const DEFAULT_MAX_CONCURRENT = 2;
 export const DEFAULT_MAX_QUEUE = 20;
 export const DEFAULT_CONTEXT_SIZE = 4;
+export const DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b";
 
 const COMMENTARY_SYSTEM =
   "You are a live cricket commentator with a crisp, punchy broadcast style. " +
@@ -248,6 +251,39 @@ async function callOpenRouter(
   return typeof text === "string" && text.trim().length > 0 ? text : null;
 }
 
+async function callGroq(
+  userPayload: string,
+  apiKey: string,
+  model: string,
+  timeoutMs: number,
+  fetchFn: typeof fetch,
+): Promise<string | null> {
+  const res = await fetchFn("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages: [
+        { role: "system", content: COMMENTARY_SYSTEM },
+        { role: "user", content: userPayload },
+      ],
+      max_tokens: 48,
+      temperature: 0.3,
+    }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+
+  if (!res.ok) return null;
+  const data = (await res.json()) as {
+    choices?: Array<{ message?: { content?: string } }>;
+  };
+  const text = data.choices?.[0]?.message?.content;
+  return typeof text === "string" && text.trim().length > 0 ? text : null;
+}
+
 interface ActiveContext {
   scopeKey: string;
   balls: BallCommentaryInput[];
@@ -367,10 +403,15 @@ export function createCommentaryGenerator(
     const provider = (
       config.provider !== undefined
         ? config.provider
-        : firstNonEmptyEnv("AI_PROVIDER", "API_PROVIDER")
+        : firstNonEmptyEnv("COMMENTARY_PROVIDER", "AI_PROVIDER", "API_PROVIDER")
     )
       .trim()
       .toLowerCase();
+    const groqApiKey = (
+      config.groqApiKey !== undefined
+        ? config.groqApiKey
+        : firstNonEmptyEnv("GROQ_API_KEY", "GROQ_KEY")
+    ).trim();
     const geminiApiKey = (
       config.geminiApiKey !== undefined
         ? config.geminiApiKey
@@ -381,6 +422,8 @@ export function createCommentaryGenerator(
         ? config.openrouterApiKey
         : firstNonEmptyEnv("OPENROUTER_API_KEY", "OPENROUTER_KEY")
     ).trim();
+    const groqModel =
+      config.groqModel?.trim() || firstNonEmptyEnv("GROQ_MODEL") || DEFAULT_GROQ_MODEL;
     const geminiModel =
       config.geminiModel?.trim() || firstNonEmptyEnv("GEMINI_MODEL") || "gemini-2.0-flash";
     const openrouterModel =
@@ -390,15 +433,22 @@ export function createCommentaryGenerator(
     const timeoutMs = resolveTimeoutMs(config.timeoutMs);
     const fetchFn = config.fetchFn ?? fetch;
 
-    let selectedProvider: "gemini" | "openrouter" | null = null;
-    if (provider === "gemini") {
-      selectedProvider = geminiApiKey ? "gemini" : openrouterApiKey ? "openrouter" : null;
+    const firstAvailable = (): "groq" | "gemini" | "openrouter" | null => {
+      if (groqApiKey) return "groq";
+      if (openrouterApiKey) return "openrouter";
+      if (geminiApiKey) return "gemini";
+      return null;
+    };
+
+    let selectedProvider: "groq" | "gemini" | "openrouter" | null = null;
+    if (provider === "groq") {
+      selectedProvider = groqApiKey ? "groq" : firstAvailable();
+    } else if (provider === "gemini") {
+      selectedProvider = geminiApiKey ? "gemini" : firstAvailable();
     } else if (provider === "openrouter") {
-      selectedProvider = openrouterApiKey ? "openrouter" : geminiApiKey ? "gemini" : null;
-    } else if (geminiApiKey) {
-      selectedProvider = "gemini";
-    } else if (openrouterApiKey) {
-      selectedProvider = "openrouter";
+      selectedProvider = openrouterApiKey ? "openrouter" : firstAvailable();
+    } else {
+      selectedProvider = firstAvailable();
     }
 
     if (!selectedProvider) {
@@ -414,15 +464,17 @@ export function createCommentaryGenerator(
       async (remainingMs) => {
         try {
           const raw = await withTimeout(
-            selectedProvider === "gemini"
-              ? callGemini(userPayload, geminiApiKey, geminiModel, remainingMs, fetchFn)
-              : callOpenRouter(
-                  userPayload,
-                  openrouterApiKey,
-                  openrouterModel,
-                  remainingMs,
-                  fetchFn,
-                ),
+            selectedProvider === "groq"
+              ? callGroq(userPayload, groqApiKey, groqModel, remainingMs, fetchFn)
+              : selectedProvider === "gemini"
+                ? callGemini(userPayload, geminiApiKey, geminiModel, remainingMs, fetchFn)
+                : callOpenRouter(
+                    userPayload,
+                    openrouterApiKey,
+                    openrouterModel,
+                    remainingMs,
+                    fetchFn,
+                  ),
             remainingMs,
           );
           const cleaned = cleanLine(raw);
