@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { LiveNowBanner } from "@/components/LiveNowBanner";
 import {
   MatchFeedPanel,
   type LiveHeaderState,
@@ -51,6 +52,8 @@ export default function HomePage() {
           {header.statusLabel}
         </span>
       </header>
+
+      <LiveNowBanner matchId="demo" />
 
       <main className="main-content" aria-live="polite">
         <section className="card" aria-label="Match scoreboard">

@@ -402,9 +402,9 @@ export function MatchFeedPanel({
           } else if (type === "match_reset") {
             const nextCycle = Number(msg.cycle);
             const nextFixtureId = msg.fixtureId ? String(msg.fixtureId) : null;
-            const nextTournamentId =
-              liveMatchRef.current?.tournament?.id ??
-              (msg.seasonNumber ? `ipl-2027-s${String(msg.seasonNumber)}` : null);
+            const nextTournamentId = msg.seasonNumber
+              ? `ipl-2027-s${String(msg.seasonNumber)}`
+              : (liveMatchRef.current?.tournament?.id ?? null);
 
             const decision = advanceOnMatchReset(prefsRef.current, {
               tournamentId: nextTournamentId,
@@ -413,6 +413,9 @@ export function MatchFeedPanel({
               lastSeq: prefsRef.current.lastSeq,
             });
             commitPrefs(decision.prefs);
+
+            const teamA = msg.teamA as QueueTeamSummary | undefined;
+            const teamB = msg.teamB as QueueTeamSummary | undefined;
 
             if (decision.switched) {
               setBalls([]);
@@ -428,16 +431,21 @@ export function MatchFeedPanel({
                 loading: false,
                 error: null,
               });
+              onHeaderUpdate?.({
+                title:
+                  teamA && teamB
+                    ? `${teamA.shortName} vs ${teamB.shortName}`
+                    : (liveMatchRef.current?.title ?? `Match: ${matchId}`),
+                statusLabel: "Live",
+                isLiveBadge: true,
+                scorecard: EMPTY_SCORECARD,
+              });
             } else if (decision.seasonEnded) {
               setFrozenBanner("Your followed tournament has ended. Tap Watch Live to join the new season.");
-            } else {
-              const teamA = msg.teamA as QueueTeamSummary | undefined;
-              const teamB = msg.teamB as QueueTeamSummary | undefined;
-              if (teamA && teamB) {
-                setFrozenBanner(
-                  `Live now: ${teamA.shortName} vs ${teamB.shortName} — staying on your current match.`,
-                );
-              }
+            } else if (teamA && teamB) {
+              setFrozenBanner(
+                `Live now: ${teamA.shortName} vs ${teamB.shortName} — staying on your current match.`,
+              );
             }
             void fetchSnapshot();
           }
@@ -585,9 +593,50 @@ export function MatchFeedPanel({
     (fixtureId: string) => {
       if (!season) return;
       const next = toggleFixtureInQueue(prefsRef.current, season.id, fixtureId);
+      const isNowQueued = next.queuedFixtureIds.includes(fixtureId);
+      const live = liveMatchRef.current;
+      const fixture = season.fixtures.find((f) => f.id === fixtureId);
+
+      if (
+        isNowQueued &&
+        fixture?.status === "live" &&
+        live &&
+        live.tournament?.fixtureId === fixtureId &&
+        next.watchedCycle !== live.cycle
+      ) {
+        const switchedPrefs: WatchPrefs = {
+          ...next,
+          watchedCycle: live.cycle,
+          watchedFixtureId: fixtureId,
+          lastSeq: live.lastSeq,
+        };
+        stopReplayTimer();
+        setReplay({
+          active: false,
+          playing: false,
+          cycle: 0,
+          queue: [],
+          index: 0,
+          loading: false,
+          error: null,
+        });
+        setWatchState(null);
+        setFrozenBanner(null);
+        setBalls([]);
+        commitPrefs(switchedPrefs);
+        onHeaderUpdate?.({
+          title: live.title,
+          statusLabel: "Live",
+          isLiveBadge: true,
+          scorecard: live.scorecard,
+        });
+        connectSocket(switchedPrefs, live);
+        return;
+      }
+
       commitPrefs(next);
     },
-    [commitPrefs, season],
+    [commitPrefs, connectSocket, onHeaderUpdate, season, stopReplayTimer],
   );
 
   const handleStartReplay = useCallback(

@@ -152,6 +152,49 @@ body {
   border: 1px solid var(--border);
 }
 
+.live-now-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  padding: 0.55rem 0.85rem;
+  background: linear-gradient(90deg, rgba(239, 68, 68, 0.12), rgba(17, 24, 39, 0.95));
+  border-bottom: 1px solid var(--border);
+}
+
+.live-now-left {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.live-now-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.live-now-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.live-now-sub {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.live-now-score {
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .queue-card {
   background: var(--surface-elevated);
   padding: 0.75rem;
