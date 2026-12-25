@@ -33,11 +33,11 @@ Model recommendations follow `.agents/skills/prompt-to-plan/references/models.md
   - Document `SIM_IDLE_TIMEOUT_MS=0` (uncapped Postgres / Supabase Free), `TOURNAMENT_RETENTION_COUNT=1150`, and `MAX_REPLAY_BALLS=500` in `.env.example`.
 
 - **Gate ✅**
-  - [ ] `idx_balls_match_seq` removed and `DROP INDEX IF EXISTS` present in `migrations.ts`
-  - [ ] Pruning deletes oldest completed tournament(s) atomically while never touching the active tournament or `matches.last_seq`
-  - [ ] Null cycles from fast-simulated fixtures do not error or wipe live rows
-  - [ ] `tests/matches/retention.test.ts` and existing `tests/simulator/neon-protection.test.ts` pass
-  - [ ] `npm run typecheck` passes
+  - [x] `idx_balls_match_seq` removed and `DROP INDEX IF EXISTS` present in `migrations.ts`
+  - [x] Pruning deletes oldest completed tournament(s) atomically while never touching the active tournament or `matches.last_seq`
+  - [x] Null cycles from fast-simulated fixtures do not error or wipe live rows
+  - [x] `tests/matches/retention.test.ts` and existing `tests/simulator/neon-protection.test.ts` pass
+  - [x] `npm run typecheck` passes
 
 ---
 
@@ -169,8 +169,8 @@ Complete these steps when deploying to **Supabase Free** for the Dec 26 → Jan 
 
 | # | Milestone | Status | Model | New Files | Modified Files |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| M1 | Database Index Cleanup & Tournament-Based Pruning | ⏳ Next | Gemini Helium (Extra High) | 1 | 7 |
-| M2 | Bounded Replay API & Match-Scoped WebSocket Hub | — | Gemini Helium (High) | 0 | 3 |
+| M1 | Database Index Cleanup & Tournament-Based Pruning | ✅ Done | Gemini Helium (Extra High) | 1 | 7 |
+| M2 | Bounded Replay API & Match-Scoped WebSocket Hub | ⏳ Next | Gemini Helium (High) | 0 | 3 |
 | M3 | Watch, Follow-Tournament & Per-Fixture Queue UI + 1 ball/s Replay | — | Gemini Helium (High) | 4 | 2 |
 | M4 | Integration Testing & End-to-End Connectivity Verification | — | Gemini Helium (High) | 0 | 1 |
 | M5 | Documentation, Problem Log & Final Polish | — | Gemini Hydrogen (Medium) | 1 | 3 |

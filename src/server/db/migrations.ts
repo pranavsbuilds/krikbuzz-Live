@@ -93,7 +93,7 @@ CREATE TABLE IF NOT EXISTS balls (
   UNIQUE (match_id, seq)
 );
 
-CREATE INDEX IF NOT EXISTS idx_balls_match_seq ON balls (match_id, seq);
+DROP INDEX IF EXISTS idx_balls_match_seq;
 CREATE INDEX IF NOT EXISTS idx_balls_match_cycle_innings ON balls (match_id, cycle, innings, seq);
 
 CREATE TABLE IF NOT EXISTS predictions (

@@ -11,6 +11,7 @@ import type {
 import {
   PredictionConflictError,
   type BallRecord,
+  type BallsSinceResult,
   type CommentarySource,
   type LeaderboardEntry,
   type MatchRecord,
@@ -302,10 +303,67 @@ export class PgMatchStore implements MatchStore {
     return res.rows.map(mapMatchRow);
   }
 
-  async getBallsSince(matchId: string, sinceSeq: number): Promise<BallRecord[]> {
+  async getBallsSince(
+    matchId: string,
+    sinceSeq: number,
+    limit?: number,
+  ): Promise<BallRecord[]> {
+    if (limit !== undefined && limit > 0) {
+      const res = await this.pool.query(
+        `SELECT * FROM (
+           SELECT * FROM balls
+           WHERE match_id = $1 AND seq > $2
+           ORDER BY seq DESC
+           LIMIT $3
+         ) sub
+         ORDER BY seq ASC`,
+        [matchId, sinceSeq, limit],
+      );
+      return res.rows.map(mapBallRow);
+    }
     const res = await this.pool.query(
       "SELECT * FROM balls WHERE match_id = $1 AND seq > $2 ORDER BY seq ASC",
       [matchId, sinceSeq],
+    );
+    return res.rows.map(mapBallRow);
+  }
+
+  async getBallsSinceBounded(
+    matchId: string,
+    sinceSeq: number,
+    limit: number,
+  ): Promise<BallsSinceResult> {
+    const safeLimit = Math.max(1, Math.floor(limit));
+    const res = await this.pool.query(
+      `SELECT * FROM (
+         SELECT * FROM balls
+         WHERE match_id = $1 AND seq > $2
+         ORDER BY seq DESC
+         LIMIT $3
+       ) sub
+       ORDER BY seq ASC`,
+      [matchId, sinceSeq, safeLimit + 1],
+    );
+    const truncated = res.rows.length > safeLimit;
+    const rows = truncated ? res.rows.slice(res.rows.length - safeLimit) : res.rows;
+    const balls = rows.map(mapBallRow);
+    return {
+      balls,
+      truncated,
+      skippedToSeq: truncated && balls.length > 0 ? balls[0].seq - 1 : null,
+    };
+  }
+
+  async getBallsForCycle(
+    matchId: string,
+    cycle: number,
+    sinceSeq = 0,
+  ): Promise<BallRecord[]> {
+    const res = await this.pool.query(
+      `SELECT * FROM balls
+       WHERE match_id = $1 AND cycle = $2 AND seq > $3
+       ORDER BY seq ASC`,
+      [matchId, cycle, sinceSeq],
     );
     return res.rows.map(mapBallRow);
   }
@@ -327,6 +385,21 @@ export class PgMatchStore implements MatchStore {
       [matchId, cycle],
     );
     return res.rows.map(mapBallRow);
+  }
+
+  async getFixtureByCycle(cycle: number): Promise<FixtureRecord | null> {
+    const res = await this.pool.query(
+      "SELECT * FROM tournament_fixtures WHERE cycle = $1 LIMIT 1",
+      [cycle],
+    );
+    return res.rows[0] ? mapFixtureRow(res.rows[0]) : null;
+  }
+
+  async getTournamentById(tournamentId: string): Promise<TournamentRecord | null> {
+    const res = await this.pool.query("SELECT * FROM tournaments WHERE id = $1", [
+      tournamentId,
+    ]);
+    return res.rows[0] ? mapTournamentRow(res.rows[0]) : null;
   }
 
   async getUserPredictions(
@@ -387,6 +460,71 @@ export class PgMatchStore implements MatchStore {
       [matchId, minSeqToKeep],
     );
     return res.rowCount ?? 0;
+  }
+
+  async pruneOldestCompletedTournaments(
+    matchId: string,
+    keepCompletedCount: number,
+    excludeTournamentId?: string | null,
+  ): Promise<number> {
+    const safeKeep = Math.max(0, Math.floor(keepCompletedCount));
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+
+      const tRes = await client.query(
+        `SELECT id FROM tournaments
+         WHERE status = 'completed'
+           AND ($1::text IS NULL OR id <> $1)
+           AND id NOT IN (
+             SELECT tournament_id FROM matches WHERE tournament_id IS NOT NULL
+           )
+         ORDER BY completed_at ASC NULLS FIRST, season_number ASC`,
+        [excludeTournamentId ?? null],
+      );
+
+      if (tRes.rows.length <= safeKeep) {
+        await client.query("COMMIT");
+        return 0;
+      }
+
+      const overflowIds = tRes.rows
+        .slice(0, tRes.rows.length - safeKeep)
+        .map((r) => String(r.id));
+
+      const cRes = await client.query(
+        `SELECT DISTINCT cycle FROM tournament_fixtures
+         WHERE tournament_id = ANY($1::text[]) AND cycle IS NOT NULL`,
+        [overflowIds],
+      );
+      const cycles = cRes.rows
+        .map((r) => Number(r.cycle))
+        .filter((c) => Number.isInteger(c));
+
+      if (cycles.length > 0) {
+        await client.query(
+          "DELETE FROM balls WHERE match_id = $1 AND cycle = ANY($2::int[])",
+          [matchId, cycles],
+        );
+        await client.query(
+          "DELETE FROM predictions WHERE match_id = $1 AND cycle = ANY($2::int[])",
+          [matchId, cycles],
+        );
+      }
+
+      // tournament_fixtures rows are removed via ON DELETE CASCADE
+      await client.query("DELETE FROM tournaments WHERE id = ANY($1::text[])", [
+        overflowIds,
+      ]);
+
+      await client.query("COMMIT");
+      return overflowIds.length;
+    } catch (err) {
+      await client.query("ROLLBACK");
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 
   async getTournamentSnapshot(): Promise<{

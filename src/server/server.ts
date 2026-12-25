@@ -15,6 +15,7 @@ const simAutoStart = (process.env.SIM_AUTO_START ?? "true").toLowerCase() !== "f
 const simIntervalMs = Number(process.env.SIM_INTERVAL_MS ?? 2500);
 const simIdleTimeoutMs = Number(process.env.SIM_IDLE_TIMEOUT_MS ?? 180000);
 const ballRetentionCount = Number(process.env.BALL_RETENTION_COUNT ?? 5000);
+const tournamentRetentionCount = Number(process.env.TOURNAMENT_RETENTION_COUNT ?? 1150);
 
 async function initStore(): Promise<MatchStore> {
   if (process.env.DATABASE_URL) {
@@ -48,6 +49,7 @@ async function main() {
     store,
     broadcast: (matchId, event) => hub.broadcast(matchId, event),
     retentionCount: ballRetentionCount,
+    tournamentRetentionCount,
   });
   demoLoop = new DemoSimulatorLoop(simulatorService, {
     matchId: DEMO_MATCH_ID,

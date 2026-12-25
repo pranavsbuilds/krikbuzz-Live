@@ -5,6 +5,7 @@ import type {
 import {
   PredictionConflictError,
   type BallRecord,
+  type BallsSinceResult,
   type CommentarySource,
   type LeaderboardEntry,
   type MatchRecord,
@@ -41,9 +42,47 @@ export class MemoryMatchStore implements MatchStore {
     return Array.from(this.matches.values()).map(clone);
   }
 
-  async getBallsSince(matchId: string, sinceSeq: number): Promise<BallRecord[]> {
+  async getBallsSince(
+    matchId: string,
+    sinceSeq: number,
+    limit?: number,
+  ): Promise<BallRecord[]> {
     const balls = this.ballsByMatch.get(matchId) ?? [];
-    return balls.filter((b) => b.seq > sinceSeq).sort((a, b) => a.seq - b.seq).map(clone);
+    const filtered = balls.filter((b) => b.seq > sinceSeq).sort((a, b) => a.seq - b.seq);
+    if (limit !== undefined && limit > 0 && filtered.length > limit) {
+      return filtered.slice(filtered.length - limit).map(clone);
+    }
+    return filtered.map(clone);
+  }
+
+  async getBallsSinceBounded(
+    matchId: string,
+    sinceSeq: number,
+    limit: number,
+  ): Promise<BallsSinceResult> {
+    const safeLimit = Math.max(1, Math.floor(limit));
+    const balls = this.ballsByMatch.get(matchId) ?? [];
+    const filtered = balls.filter((b) => b.seq > sinceSeq).sort((a, b) => a.seq - b.seq);
+    const truncated = filtered.length > safeLimit;
+    const sliced = truncated ? filtered.slice(filtered.length - safeLimit) : filtered;
+    const cloned = sliced.map(clone);
+    return {
+      balls: cloned,
+      truncated,
+      skippedToSeq: truncated && cloned.length > 0 ? cloned[0].seq - 1 : null,
+    };
+  }
+
+  async getBallsForCycle(
+    matchId: string,
+    cycle: number,
+    sinceSeq = 0,
+  ): Promise<BallRecord[]> {
+    const balls = this.ballsByMatch.get(matchId) ?? [];
+    return balls
+      .filter((b) => b.cycle === cycle && b.seq > sinceSeq)
+      .sort((a, b) => a.seq - b.seq)
+      .map(clone);
   }
 
   async getCycleBalls(
@@ -56,6 +95,19 @@ export class MemoryMatchStore implements MatchStore {
       .filter((b) => b.cycle === cycle && (innings === undefined || b.innings === innings))
       .sort((a, b) => a.seq - b.seq)
       .map(clone);
+  }
+
+  async getFixtureByCycle(cycle: number): Promise<FixtureRecord | null> {
+    for (const fixtures of this.fixturesByTournament.values()) {
+      const found = fixtures.find((f) => f.cycle === cycle);
+      if (found) return clone(found);
+    }
+    return null;
+  }
+
+  async getTournamentById(tournamentId: string): Promise<TournamentRecord | null> {
+    const t = this.tournaments.get(tournamentId);
+    return t ? clone(t) : null;
   }
 
   async getUserPredictions(
@@ -145,6 +197,66 @@ export class MemoryMatchStore implements MatchStore {
     const removed = balls.length - kept.length;
     this.ballsByMatch.set(matchId, kept);
     return removed;
+  }
+
+  async pruneOldestCompletedTournaments(
+    matchId: string,
+    keepCompletedCount: number,
+    excludeTournamentId?: string | null,
+  ): Promise<number> {
+    const safeKeep = Math.max(0, Math.floor(keepCompletedCount));
+    const activeMatchTournamentIds = new Set<string>();
+    for (const m of this.matches.values()) {
+      if (m.tournamentId) activeMatchTournamentIds.add(m.tournamentId);
+    }
+
+    const completed = Array.from(this.tournaments.values())
+      .filter(
+        (t) =>
+          t.status === "completed" &&
+          t.id !== excludeTournamentId &&
+          !activeMatchTournamentIds.has(t.id),
+      )
+      .sort((a, b) => {
+        const ta = a.completedAt ? Date.parse(a.completedAt) : Number.NEGATIVE_INFINITY;
+        const tb = b.completedAt ? Date.parse(b.completedAt) : Number.NEGATIVE_INFINITY;
+        if (ta !== tb) return ta - tb;
+        return a.seasonNumber - b.seasonNumber;
+      });
+
+    if (completed.length <= safeKeep) return 0;
+    const toPrune = completed.slice(0, completed.length - safeKeep);
+    const cyclesToPrune = new Set<number>();
+
+    for (const t of toPrune) {
+      const fixtures = this.fixturesByTournament.get(t.id) ?? [];
+      for (const f of fixtures) {
+        if (f.cycle !== null && f.cycle !== undefined) {
+          cyclesToPrune.add(f.cycle);
+        }
+      }
+      this.fixturesByTournament.delete(t.id);
+      this.tournaments.delete(t.id);
+    }
+
+    if (cyclesToPrune.size > 0) {
+      const balls = this.ballsByMatch.get(matchId);
+      if (balls) {
+        this.ballsByMatch.set(
+          matchId,
+          balls.filter((b) => !cyclesToPrune.has(b.cycle)),
+        );
+      }
+      const preds = this.predictionsByMatch.get(matchId);
+      if (preds) {
+        this.predictionsByMatch.set(
+          matchId,
+          preds.filter((p) => !cyclesToPrune.has(p.cycle)),
+        );
+      }
+    }
+
+    return toPrune.length;
   }
 
   async getTournamentSnapshot(): Promise<{
