@@ -103,9 +103,9 @@
   - Verifies `/api/auth/*`, `/api/admin/*`, and `/api/health` do **not** invoke `onActivity`.
   - Verifies `store.pruneOldestCompletedTournaments(...)` never removes `users` or `admin_invites`, and deleting an invited admin does not affect existing `predictions` or leaderboard reads.
 - **Gate ✅:**
-  - [ ] `npx vitest run tests/auth/integration.test.ts` passes
-  - [ ] `npm run typecheck` passes
-  - [ ] Commit: `test(auth): add cross-module auth, simulator, predictions, and retention tests (M1.4)`
+  - [x] `npx vitest run tests/auth/integration.test.ts` passes
+  - [x] `npm run typecheck` passes
+  - [x] Commit: `test(auth): add cross-module auth, simulator, predictions, and retention tests (M1.4)`
 
 ---
 
@@ -172,6 +172,6 @@
 | M1.1 | Schema, `UserStore` Adapters, Invite Pruning & Root Admin Seed | ✅ Done | Gemini Helium (Extra High) | 4 | 2 |
 | M1.2 | JWT Claim Update & `requireRootAdmin` Guard | ✅ Done | Gemini Helium (High) | 0 | 3 |
 | M1.3 | Auth & Admin-Invite REST API (Pooler-Safe & Render-Safe) | ✅ Done | Gemini Helium (High) | 2 | 3 |
-| M1.4 | Integration Testing & Connectivity Gate | ⏳ Next | Gemini Helium (High) | 1 | 0 |
-| M1.5 | Auth UI Pages & Minimal `/admin` Page | — | Gemini Helium (Medium) | 5 | 1 |
+| M1.4 | Integration Testing & Connectivity Gate | ✅ Done | Gemini Helium (High) | 1 | 0 |
+| M1.5 | Auth UI Pages & Minimal `/admin` Page | ⏳ Next | Gemini Helium (Medium) | 5 | 1 |
 | M1.6 | Final Complete System Test Gate & Docs Sync | — | Gemini Helium (Low) | 0 | 1 |
