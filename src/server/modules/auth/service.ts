@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
+import { validatePasswordStrength } from "../../../lib/auth-validation.js";
 import { hashPassword, signJwt, verifyPassword } from "./jwt.js";
 import {
   AdminLimitReachedError,
@@ -66,10 +67,9 @@ function validatePassword(raw: unknown): string {
   if (typeof raw !== "string") {
     throw new AuthValidationError("Password is required");
   }
-  if (raw.length < 8 || raw.length > 128) {
-    throw new AuthValidationError(
-      "Password must be between 8 and 128 characters",
-    );
+  const check = validatePasswordStrength(raw);
+  if (!check.valid) {
+    throw new AuthValidationError(check.message);
   }
   return raw;
 }
