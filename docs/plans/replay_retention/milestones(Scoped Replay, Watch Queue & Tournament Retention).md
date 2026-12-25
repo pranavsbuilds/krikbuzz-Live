@@ -140,9 +140,9 @@ Model recommendations follow `.agents/skills/prompt-to-plan/references/models.md
   - Update `ARCHITECTURE.md` walkthrough prep notes (single-match `cycle` replay, Watch/Queue, `MAX_REPLAY_BALLS`, and tournament retention).
 
 - **Gate ✅**
-  - [ ] `docs/problem_faced/README.md` indexes entry `005`
-  - [ ] `ARCHITECTURE.md` accurately reflects new replay & retention behavior
-  - [ ] Final full check passes: `npm test && npm run typecheck && npm run lint && npm run build`
+  - [x] `docs/problem_faced/README.md` indexes entry `005`
+  - [x] `ARCHITECTURE.md` accurately reflects new replay & retention behavior
+  - [x] Final full check passes: `npm test && npm run typecheck && npm run lint && npm run build`
 
 ---
 
@@ -173,4 +173,4 @@ Complete these steps when deploying to **Supabase Free** for the Dec 26 → Jan 
 | M2 | Bounded Replay API & Match-Scoped WebSocket Hub | ✅ Done | Gemini Helium (High) | 0 | 3 |
 | M3 | Watch, Follow-Tournament & Per-Fixture Queue UI + 1 ball/s Replay | ✅ Done | Gemini Helium (High) | 4 | 2 |
 | M4 | Integration Testing & End-to-End Connectivity Verification | ✅ Done | Gemini Helium (High) | 0 | 1 |
-| M5 | Documentation, Problem Log & Final Polish | ⏳ Next | Gemini Hydrogen (Medium) | 1 | 3 |
+| M5 | Documentation, Problem Log & Final Polish | ✅ Done | Gemini Hydrogen (Medium) | 1 | 3 |

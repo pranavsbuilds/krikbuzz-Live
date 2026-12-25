@@ -48,6 +48,9 @@ Copy `.env.example` to `.env` (never commit `.env` or real keys):
 | `DATABASE_URL` | PostgreSQL connection string |
 | `JWT_SECRET` | Secret used to sign Bearer tokens |
 | `REDIS_URL` | Optional Redis URL for G1 WebSocket pub/sub |
+| `SIM_IDLE_TIMEOUT_MS` | Idle pause timeout in ms (`0` for 24/7 on Supabase Free; `180000` on Neon Free) |
+| `TOURNAMENT_RETENTION_COUNT` | Completed tournaments kept before rolling prune (default `1150`) |
+| `MAX_REPLAY_BALLS` | Max balls returned by unscoped `?since=<seq>` replay (default `500`) |
 | `AI_PROVIDER` | LLM provider (`gemini`, `openrouter`, etc.) |
 | `GEMINI_API_KEY` | Gemini API key (optional until M6) |
 | `OPENROUTER_API_KEY` | OpenRouter API key (optional until M6) |
@@ -93,3 +96,4 @@ Copy `.env.example` to `.env` (never commit `.env` or real keys):
 | Date | Feature / Task | Tool / Model | Notes |
 | :--- | :--- | :--- | :--- |
 | Day 1 (22 Dec 2026) | Modular monolith scaffold, `/api/health`, mobile-first shell, docs, lint/test setup | Antigravity | Verified `GET /api/health` contract, lint, typecheck, and secret hygiene |
+| Day 3 (24 Dec 2026) | Tournament-at-a-time DB retention, schema index cleanup, 4-case `cycle`-scoped WS replay, `MAX_REPLAY_BALLS` cap, Watch/Queue UI, & 1 ball/s paced replay | Antigravity (`prompt-to-plan`) | Designed & implemented M1–M5 with 93/93 unit/E2E tests, `typecheck`, `lint`, and `build` passing |

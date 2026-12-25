@@ -53,3 +53,4 @@ Stay on **Neon Free** with two lightweight protections:
 - `src/server/modules/simulator/service.ts`
 - `src/server/modules/matches/pg-store.ts` & `memory-store.ts`
 - Env vars: `SIM_IDLE_TIMEOUT_MS`, `BALL_RETENTION_COUNT`
+- See also: [005 — Unbounded Replay Spam, Duplicate Index & 38-Day Free-Tier Retention](./005-unbounded-replay-and-tournament-retention.md) (for running 24/7 with `SIM_IDLE_TIMEOUT_MS=0` + `TOURNAMENT_RETENTION_COUNT=1150` on Supabase Free).
