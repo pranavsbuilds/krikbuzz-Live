@@ -94,9 +94,9 @@ Model recommendations follow `.agents/skills/prompt-to-plan/references/models.md
   - Mobile-first layout (`360–430px`), loading/empty/error states, keyboard navigation, and ARIA labels.
 
 - **Gate ✅**
-  - [ ] Zero `&since=0` references remain in `src/components/` or `src/app/`
-  - [ ] `tests/ui/watch-prefs.test.ts` passes (follow toggle, custom uncheck, queue advance, stop at season end)
-  - [ ] `npm run typecheck` and `npm run lint` pass
+  - [x] Zero `&since=0` references remain in `src/components/` or `src/app/`
+  - [x] `tests/ui/watch-prefs.test.ts` passes (follow toggle, custom uncheck, queue advance, stop at season end)
+  - [x] `npm run typecheck` and `npm run lint` pass
 
 ---
 
@@ -171,6 +171,6 @@ Complete these steps when deploying to **Supabase Free** for the Dec 26 → Jan 
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | M1 | Database Index Cleanup & Tournament-Based Pruning | ✅ Done | Gemini Helium (Extra High) | 1 | 7 |
 | M2 | Bounded Replay API & Match-Scoped WebSocket Hub | ✅ Done | Gemini Helium (High) | 0 | 3 |
-| M3 | Watch, Follow-Tournament & Per-Fixture Queue UI + 1 ball/s Replay | ⏳ Next | Gemini Helium (High) | 4 | 2 |
-| M4 | Integration Testing & End-to-End Connectivity Verification | — | Gemini Helium (High) | 0 | 1 |
+| M3 | Watch, Follow-Tournament & Per-Fixture Queue UI + 1 ball/s Replay | ✅ Done | Gemini Helium (High) | 4 | 2 |
+| M4 | Integration Testing & End-to-End Connectivity Verification | ⏳ Next | Gemini Helium (High) | 0 | 1 |
 | M5 | Documentation, Problem Log & Final Polish | — | Gemini Hydrogen (Medium) | 1 | 3 |

@@ -1,6 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
+import {
+  MatchFeedPanel,
+  type LiveHeaderState,
+} from "@/components/MatchFeedPanel";
 import { PredictionsPanel } from "@/components/PredictionsPanel";
 
 type TabId = "feed" | "predict" | "chat" | "ask";
@@ -12,8 +16,27 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "ask", label: "Ask AI" },
 ];
 
+const INITIAL_HEADER: LiveHeaderState = {
+  title: "Match: demo",
+  statusLabel: "Connecting",
+  isLiveBadge: false,
+  scorecard: {
+    runs: 0,
+    wickets: 0,
+    legalBalls: 0,
+    overs: "0.0",
+    runRate: 0,
+    target: null,
+  },
+};
+
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<TabId>("feed");
+  const [header, setHeader] = useState<LiveHeaderState>(INITIAL_HEADER);
+
+  const handleHeaderUpdate = useCallback((next: LiveHeaderState) => {
+    setHeader(next);
+  }, []);
 
   return (
     <div className="app-shell">
@@ -21,8 +44,11 @@ export default function HomePage() {
         <div className="brand">
           <span>Krikbuzz Live</span>
         </div>
-        <span className="live-pill" aria-label="Demo match status">
-          Demo · Bootstrap
+        <span
+          className={header.isLiveBadge ? "live-pill" : "status-pill"}
+          aria-label={`Match status: ${header.statusLabel}`}
+        >
+          {header.statusLabel}
         </span>
       </header>
 
@@ -30,12 +56,17 @@ export default function HomePage() {
         <section className="card" aria-label="Match scoreboard">
           <div className="score-row">
             <div>
-              <p className="muted">Match: demo</p>
-              <p className="score-value">0/0</p>
+              <p className="muted">{header.title}</p>
+              <p className="score-value">
+                {header.scorecard.runs}/{header.scorecard.wickets}
+              </p>
             </div>
             <div style={{ textAlign: "right" }}>
-              <p className="muted">Overs: 0.0</p>
-              <p className="muted">CRR: 0.00</p>
+              <p className="muted">Overs: {header.scorecard.overs}</p>
+              <p className="muted">CRR: {header.scorecard.runRate.toFixed(2)}</p>
+              {header.scorecard.target !== null && (
+                <p className="muted">Target: {header.scorecard.target}</p>
+              )}
             </div>
           </div>
         </section>
@@ -46,12 +77,7 @@ export default function HomePage() {
           aria-label={TABS.find((t) => t.id === activeTab)?.label}
         >
           {activeTab === "feed" && (
-            <div>
-              <h2 style={{ fontSize: "1rem", marginBottom: "0.35rem" }}>Ball-by-Ball Feed</h2>
-              <p className="muted">
-                Waiting for Day 2 live simulator &amp; WebSocket feed (`/ws?matchId=demo`).
-              </p>
-            </div>
+            <MatchFeedPanel matchId="demo" onHeaderUpdate={handleHeaderUpdate} />
           )}
           {activeTab === "predict" && <PredictionsPanel matchId="demo" oversPerInnings={5} />}
           {activeTab === "chat" && (

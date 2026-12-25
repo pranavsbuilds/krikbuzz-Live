@@ -123,7 +123,7 @@ export function PredictionsPanel({
     if (typeof window === "undefined") return;
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(
-      `${protocol}//${window.location.host}/ws?matchId=${encodeURIComponent(matchId)}&since=0`,
+      `${protocol}//${window.location.host}/ws?matchId=${encodeURIComponent(matchId)}`,
     );
 
     ws.onmessage = (event) => {
