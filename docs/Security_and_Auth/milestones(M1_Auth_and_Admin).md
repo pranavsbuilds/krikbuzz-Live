@@ -142,13 +142,13 @@
 | `README.md` | MODIFY |
 
 - **Gate ✅:**
-  - [ ] `npm test` passes (all unit, API, WS, retention, DB pool, and E2E tests)
-  - [ ] `npm run typecheck` passes
-  - [ ] `npm run lint` passes
-  - [ ] `npm run build` passes (confirm `next.config.mjs` intact, no `next.config.ts`)
-  - [ ] Secret scan clean (no `.env` / `.env.local` values, JWT secrets, or plaintext tokens in git diff/working tree)
-  - [ ] `README.md` M1 checkbox updated to `[x]`
-  - [ ] Final commit (if needed) and `git push`
+  - [x] `npm test` passes (all unit, API, WS, retention, DB pool, and E2E tests)
+  - [x] `npm run typecheck` passes
+  - [x] `npm run lint` passes
+  - [x] `npm run build` passes (confirm `next.config.mjs` intact, no `next.config.ts`)
+  - [x] Secret scan clean (no `.env` / `.env.local` values, JWT secrets, or plaintext tokens in git diff/working tree)
+  - [x] `README.md` M1 checkbox updated to `[x]`
+  - [x] Final commit (if needed) and `git push`
 
 ---
 
@@ -174,4 +174,4 @@
 | M1.3 | Auth & Admin-Invite REST API (Pooler-Safe & Render-Safe) | ✅ Done | Gemini Helium (High) | 2 | 3 |
 | M1.4 | Integration Testing & Connectivity Gate | ✅ Done | Gemini Helium (High) | 1 | 0 |
 | M1.5 | Auth UI Pages & Minimal `/admin` Page | ✅ Done | Gemini Helium (Medium) | 5 | 1 |
-| M1.6 | Final Complete System Test Gate & Docs Sync | ⏳ Next | Gemini Helium (Low) | 0 | 1 |
+| M1.6 | Final Complete System Test Gate & Docs Sync | ✅ Done | Gemini Helium (Low) | 0 | 1 |
