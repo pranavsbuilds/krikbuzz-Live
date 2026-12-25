@@ -51,9 +51,9 @@
   - `createAuthGuards(userStore)` verifies live user existence and current role/root status for `/api/auth/me`, `/api/admin/*`, and `POST /api/matches/:id/simulate`, syncing fresh DB role/name onto `req.user`.
   - Keep stateless `requireAuth` and `requireAdmin` exports intact for existing tests/callers.
 - **Gate ✅:**
-  - [ ] `npx vitest run tests/auth/jwt.test.ts` passes
-  - [ ] `npm run typecheck` passes
-  - [ ] Commit: `feat(auth): add isRootAdmin JWT claim and requireRootAdmin guard (M1.2)`
+  - [x] `npx vitest run tests/auth/jwt.test.ts` passes
+  - [x] `npm run typecheck` passes
+  - [x] Commit: `feat(auth): add isRootAdmin JWT claim and requireRootAdmin guard (M1.2)`
 
 ---
 
@@ -170,8 +170,8 @@
 | # | Milestone | Status | Model | New Files | Modified Files |
 | :--- | :--- | :---: | :--- | :---: | :---: |
 | M1.1 | Schema, `UserStore` Adapters, Invite Pruning & Root Admin Seed | ✅ Done | Gemini Helium (Extra High) | 4 | 2 |
-| M1.2 | JWT Claim Update & `requireRootAdmin` Guard | ⏳ Next | Gemini Helium (High) | 0 | 3 |
-| M1.3 | Auth & Admin-Invite REST API (Pooler-Safe & Render-Safe) | — | Gemini Helium (High) | 2 | 3 |
+| M1.2 | JWT Claim Update & `requireRootAdmin` Guard | ✅ Done | Gemini Helium (High) | 0 | 3 |
+| M1.3 | Auth & Admin-Invite REST API (Pooler-Safe & Render-Safe) | ⏳ Next | Gemini Helium (High) | 2 | 3 |
 | M1.4 | Integration Testing & Connectivity Gate | — | Gemini Helium (High) | 1 | 0 |
 | M1.5 | Auth UI Pages & Minimal `/admin` Page | — | Gemini Helium (Medium) | 5 | 1 |
 | M1.6 | Final Complete System Test Gate & Docs Sync | — | Gemini Helium (Low) | 0 | 1 |
