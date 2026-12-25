@@ -210,7 +210,7 @@ export class PgUserStore implements UserStore {
       );
       const row = found.rows[0];
       if (!row) return false;
-      if (Boolean(row.is_root_admin)) {
+      if (row.is_root_admin) {
         throw new RootAdminProtectedError();
       }
       if (String(row.role) !== "admin") {

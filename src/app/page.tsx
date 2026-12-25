@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useState } from "react";
+import { AuthBar } from "@/components/AuthBar";
 import { LiveNowBanner } from "@/components/LiveNowBanner";
 import {
   MatchFeedPanel,
@@ -41,16 +42,30 @@ export default function HomePage() {
 
   return (
     <div className="app-shell">
-      <header className="top-bar">
+      <header
+        className="top-bar"
+        style={{ gap: "0.5rem", flexWrap: "wrap" }}
+      >
         <div className="brand">
           <span>Krikbuzz Live</span>
         </div>
-        <span
-          className={header.isLiveBadge ? "live-pill" : "status-pill"}
-          aria-label={`Match status: ${header.statusLabel}`}
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.5rem",
+            flexWrap: "wrap",
+            justifyContent: "flex-end",
+          }}
         >
-          {header.statusLabel}
-        </span>
+          <AuthBar />
+          <span
+            className={header.isLiveBadge ? "live-pill" : "status-pill"}
+            aria-label={`Match status: ${header.statusLabel}`}
+          >
+            {header.statusLabel}
+          </span>
+        </div>
       </header>
 
       <LiveNowBanner matchId="demo" />

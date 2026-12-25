@@ -128,8 +128,8 @@
   - `/admin` reads match status from `GET /api/matches` (never `?since=0`), shows manual scenario stepper to all admins, and shows `Admins (X / 4)` invite/revoke/delete controls only to the root admin.
   - Delete admin uses a single inline confirmation step (`Confirm Delete` / `Cancel`).
 - **Gate ✅:**
-  - [ ] `npm run typecheck && npm run lint && npm run build` passes
-  - [ ] Commit: `feat(ui): add login, signup, accept-invite, and minimal admin pages (M1.5)`
+  - [x] `npm run typecheck && npm run lint && npm run build` passes
+  - [x] Commit: `feat(ui): add login, signup, accept-invite, and minimal admin pages (M1.5)`
 
 ---
 
@@ -173,5 +173,5 @@
 | M1.2 | JWT Claim Update & `requireRootAdmin` Guard | ✅ Done | Gemini Helium (High) | 0 | 3 |
 | M1.3 | Auth & Admin-Invite REST API (Pooler-Safe & Render-Safe) | ✅ Done | Gemini Helium (High) | 2 | 3 |
 | M1.4 | Integration Testing & Connectivity Gate | ✅ Done | Gemini Helium (High) | 1 | 0 |
-| M1.5 | Auth UI Pages & Minimal `/admin` Page | ⏳ Next | Gemini Helium (Medium) | 5 | 1 |
-| M1.6 | Final Complete System Test Gate & Docs Sync | — | Gemini Helium (Low) | 0 | 1 |
+| M1.5 | Auth UI Pages & Minimal `/admin` Page | ✅ Done | Gemini Helium (Medium) | 5 | 1 |
+| M1.6 | Final Complete System Test Gate & Docs Sync | ⏳ Next | Gemini Helium (Low) | 0 | 1 |

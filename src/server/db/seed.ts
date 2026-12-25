@@ -149,7 +149,7 @@ export async function seedAdminUserFromEnv(
     const needsUpdate =
       String(existingRoot.email) !== email ||
       String(existingRoot.role) !== "admin" ||
-      !Boolean(existingRoot.is_root_admin) ||
+      !existingRoot.is_root_admin ||
       !passwordMatches;
     if (!needsUpdate) return;
 
