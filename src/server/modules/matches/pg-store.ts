@@ -354,35 +354,27 @@ export class PgMatchStore implements MatchStore {
     };
   }
 
-  async getBallsForCycle(
-    matchId: string,
-    cycle: number,
-    sinceSeq = 0,
-  ): Promise<BallRecord[]> {
-    const res = await this.pool.query(
-      `SELECT * FROM balls
-       WHERE match_id = $1 AND cycle = $2 AND seq > $3
-       ORDER BY seq ASC`,
-      [matchId, cycle, sinceSeq],
-    );
-    return res.rows.map(mapBallRow);
-  }
-
   async getCycleBalls(
     matchId: string,
     cycle: number,
     innings?: 1 | 2,
+    sinceSeq?: number,
   ): Promise<BallRecord[]> {
+    const conditions = ["match_id = $1", "cycle = $2"];
+    const params: unknown[] = [matchId, cycle];
+
     if (innings !== undefined) {
-      const res = await this.pool.query(
-        "SELECT * FROM balls WHERE match_id = $1 AND cycle = $2 AND innings = $3 ORDER BY seq ASC",
-        [matchId, cycle, innings],
-      );
-      return res.rows.map(mapBallRow);
+      params.push(innings);
+      conditions.push(`innings = $${params.length}`);
     }
+    if (sinceSeq !== undefined) {
+      params.push(sinceSeq);
+      conditions.push(`seq > $${params.length}`);
+    }
+
     const res = await this.pool.query(
-      "SELECT * FROM balls WHERE match_id = $1 AND cycle = $2 ORDER BY seq ASC",
-      [matchId, cycle],
+      `SELECT * FROM balls WHERE ${conditions.join(" AND ")} ORDER BY seq ASC`,
+      params,
     );
     return res.rows.map(mapBallRow);
   }

@@ -117,7 +117,7 @@ export function createMatchesRouter(
       }
 
       if (cycleNum !== null) {
-        const balls = await store.getBallsForCycle(matchId, cycleNum, sinceSeq);
+        const balls = await store.getCycleBalls(matchId, cycleNum, undefined, sinceSeq);
         res.json({ balls, cycle: cycleNum, truncated: false, skippedToSeq: null });
         return;
       }

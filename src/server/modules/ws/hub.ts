@@ -246,7 +246,7 @@ export type WsHubStore = Pick<MatchStore, "getBallsSince"> &
       MatchStore,
       | "getMatch"
       | "getBallsSinceBounded"
-      | "getBallsForCycle"
+      | "getCycleBalls"
       | "getFixtureByCycle"
       | "getTournamentById"
     >
@@ -361,8 +361,8 @@ export class MatchWsHub {
 
         if (!match || watchedCycle === match.cycle) {
           // Case 1: Same match — replay missed deliveries for this cycle only
-          const missed = this.store.getBallsForCycle
-            ? await this.store.getBallsForCycle(matchId, watchedCycle, sinceSeq)
+          const missed = this.store.getCycleBalls
+            ? await this.store.getCycleBalls(matchId, watchedCycle, undefined, sinceSeq)
             : await this.store.getBallsSince(matchId, sinceSeq, this.maxReplayBalls);
 
           for (const ball of missed) {

@@ -73,26 +73,20 @@ export class MemoryMatchStore implements MatchStore {
     };
   }
 
-  async getBallsForCycle(
-    matchId: string,
-    cycle: number,
-    sinceSeq = 0,
-  ): Promise<BallRecord[]> {
-    const balls = this.ballsByMatch.get(matchId) ?? [];
-    return balls
-      .filter((b) => b.cycle === cycle && b.seq > sinceSeq)
-      .sort((a, b) => a.seq - b.seq)
-      .map(clone);
-  }
-
   async getCycleBalls(
     matchId: string,
     cycle: number,
     innings?: 1 | 2,
+    sinceSeq?: number,
   ): Promise<BallRecord[]> {
     const balls = this.ballsByMatch.get(matchId) ?? [];
     return balls
-      .filter((b) => b.cycle === cycle && (innings === undefined || b.innings === innings))
+      .filter(
+        (b) =>
+          b.cycle === cycle &&
+          (innings === undefined || b.innings === innings) &&
+          (sinceSeq === undefined || b.seq > sinceSeq),
+      )
       .sort((a, b) => a.seq - b.seq)
       .map(clone);
   }

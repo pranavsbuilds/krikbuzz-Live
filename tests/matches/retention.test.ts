@@ -76,11 +76,15 @@ async function seedBall(store: MemoryMatchStore, cycle: number, overNum = 0) {
 }
 
 describe("M1: Schema index cleanup", () => {
-  it("removes duplicate idx_balls_match_seq and drops it if present", () => {
+  it("removes duplicate idx_balls_match_seq, drops it if present, and indexes tournament_fixtures.cycle", () => {
     expect(MIGRATION_SQL).not.toContain("CREATE INDEX IF NOT EXISTS idx_balls_match_seq");
     expect(MIGRATION_SQL).toContain("DROP INDEX IF EXISTS idx_balls_match_seq;");
     expect(MIGRATION_SQL).toContain("UNIQUE (match_id, seq)");
     expect(MIGRATION_SQL).toContain("idx_balls_match_cycle_innings");
+    const normalized = MIGRATION_SQL.replace(/\s+/g, " ");
+    expect(normalized).toContain(
+      "CREATE INDEX IF NOT EXISTS idx_tournament_fixtures_cycle ON tournament_fixtures (cycle) WHERE cycle IS NOT NULL",
+    );
   });
 });
 
@@ -156,7 +160,7 @@ describe("M1: MemoryMatchStore retention, bounded replay & cycle lookups", () =>
     expect((await store.getMatch(DEMO_MATCH_ID))?.lastSeq).toBe(4);
   });
 
-  it("supports bounded getBallsSince, getBallsSinceBounded, getBallsForCycle, and getFixtureByCycle", async () => {
+  it("supports bounded getBallsSince, getBallsSinceBounded, getCycleBalls, and getFixtureByCycle", async () => {
     const store = new MemoryMatchStore();
     await seedDemoMatch(store);
 
@@ -177,8 +181,14 @@ describe("M1: MemoryMatchStore retention, bounded replay & cycle lookups", () =>
     expect(exact.skippedToSeq).toBeNull();
     expect(exact.balls.map((b) => b.seq)).toEqual([3, 4, 5]);
 
-    const cycle1 = await store.getBallsForCycle(DEMO_MATCH_ID, 1, 1);
+    const cycle1 = await store.getCycleBalls(DEMO_MATCH_ID, 1, undefined, 1);
     expect(cycle1.map((b) => b.seq)).toEqual([2, 3]);
+
+    const cycle1Inn1 = await store.getCycleBalls(DEMO_MATCH_ID, 1, 1, 1);
+    expect(cycle1Inn1.map((b) => b.seq)).toEqual([2, 3]);
+
+    const cycle1Inn2 = await store.getCycleBalls(DEMO_MATCH_ID, 1, 2, 0);
+    expect(cycle1Inn2).toHaveLength(0);
 
     const fixture = await store.getFixtureByCycle(1);
     expect(fixture?.round).toBe("FINAL");
@@ -186,7 +196,7 @@ describe("M1: MemoryMatchStore retention, bounded replay & cycle lookups", () =>
 });
 
 describe("M1: PgMatchStore tournament pruning & bounded query SQL", () => {
-  it("runs atomic DELETE queries across balls, predictions, and tournaments", async () => {
+  it("runs atomic DELETE queries across balls, predictions, and tournaments with FK exclusion guard", async () => {
     const queries: Array<{ sql: string; params?: unknown[] }> = [];
     const client = {
       query: vi.fn(async (sql: string, params?: unknown[]) => {
@@ -208,11 +218,32 @@ describe("M1: PgMatchStore tournament pruning & bounded query SQL", () => {
 
     expect(pruned).toBe(1);
     expect(queries[0].sql).toBe("BEGIN");
+    const selectSql = queries[1].sql.replace(/\s+/g, " ");
+    expect(selectSql).toContain(
+      "AND id NOT IN ( SELECT tournament_id FROM matches WHERE tournament_id IS NOT NULL )",
+    );
     expect(queries.some((q) => q.sql.includes("DELETE FROM balls") && q.params?.[1]?.toString() === "1")).toBe(true);
     expect(queries.some((q) => q.sql.includes("DELETE FROM predictions"))).toBe(true);
     expect(queries.some((q) => q.sql.includes("DELETE FROM tournaments"))).toBe(true);
     expect(queries[queries.length - 1].sql).toBe("COMMIT");
     expect(client.release).toHaveBeenCalledTimes(1);
+  });
+
+  it("parameterizes getCycleBalls cleanly with optional innings and sinceSeq", async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [] });
+    const pgStore = new PgMatchStore({ query } as unknown as Pool);
+
+    await pgStore.getCycleBalls("demo", 2, undefined, 15);
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT * FROM balls WHERE match_id = $1 AND cycle = $2 AND seq > $3 ORDER BY seq ASC",
+      ["demo", 2, 15],
+    );
+
+    await pgStore.getCycleBalls("demo", 2, 2, 20);
+    expect(query).toHaveBeenLastCalledWith(
+      "SELECT * FROM balls WHERE match_id = $1 AND cycle = $2 AND innings = $3 AND seq > $4 ORDER BY seq ASC",
+      ["demo", 2, 2, 20],
+    );
   });
 
   it("queries latest limit+1 rows DESC and sorts ASC in getBallsSinceBounded", async () => {

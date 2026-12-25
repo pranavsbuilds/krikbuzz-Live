@@ -42,6 +42,10 @@ CREATE TABLE IF NOT EXISTS tournament_fixtures (
   UNIQUE (tournament_id, round, slot)
 );
 
+CREATE INDEX IF NOT EXISTS idx_tournament_fixtures_cycle
+  ON tournament_fixtures (cycle)
+  WHERE cycle IS NOT NULL;
+
 CREATE TABLE IF NOT EXISTS matches (
   id                 TEXT PRIMARY KEY,
   title              TEXT NOT NULL,

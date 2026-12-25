@@ -208,12 +208,12 @@ export interface MatchStore {
     sinceSeq: number,
     limit: number,
   ): Promise<BallsSinceResult>;
-  getBallsForCycle(
+  getCycleBalls(
     matchId: string,
     cycle: number,
+    innings?: 1 | 2,
     sinceSeq?: number,
   ): Promise<BallRecord[]>;
-  getCycleBalls(matchId: string, cycle: number, innings?: 1 | 2): Promise<BallRecord[]>;
   getFixtureByCycle(cycle: number): Promise<FixtureRecord | null>;
   getTournamentById(tournamentId: string): Promise<TournamentRecord | null>;
   getUserPredictions(

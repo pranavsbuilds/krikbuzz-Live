@@ -376,7 +376,7 @@ describe("BS-M8: Full Ball Simulator System E2E", () => {
       expect(matchSeason3!.lastSeq).toBeGreaterThan(seqAtSeason2Start);
       expect(await store.getTournamentById("ipl-2027-s1")).toBeNull();
       expect(await store.getTournamentById("ipl-2027-s2")).not.toBeNull();
-      expect(await store.getBallsForCycle(DEMO_MATCH_ID, 1, 0)).toHaveLength(0);
+      expect(await store.getCycleBalls(DEMO_MATCH_ID, 1, undefined, 0)).toHaveLength(0);
 
       // Returning client from pruned Season 1 gets expired watch_state
       const expiredClient = await connectClient(
