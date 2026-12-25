@@ -241,6 +241,25 @@ body {
   color: #fca5a5;
 }
 
+.fixture-status-upcoming {
+  color: #93c5fd;
+}
+
+.upcoming-section {
+  margin-top: 0.75rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--border);
+}
+
+.upcoming-heading {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 0.45rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
 .fixture-teams {
   font-size: 0.78rem;
   font-weight: 600;

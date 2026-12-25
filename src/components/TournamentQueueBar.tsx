@@ -28,8 +28,19 @@ export interface QueueSeason {
   fixtures: QueueFixture[];
 }
 
+export interface UpcomingTournament {
+  id: string;
+  seasonNumber: number;
+  seasonLabel: string;
+  status: "upcoming";
+  format: string;
+  teamsCount: number;
+  fixturesCount: number;
+}
+
 interface TournamentQueueBarProps {
   season: QueueSeason | null;
+  upcoming?: UpcomingTournament[];
   loading: boolean;
   error: string | null;
   isFollowingTournament: boolean;
@@ -46,6 +57,7 @@ function fixtureLabel(f: QueueFixture): string {
 
 export function TournamentQueueBar({
   season,
+  upcoming,
   loading,
   error,
   isFollowingTournament,
@@ -80,6 +92,22 @@ export function TournamentQueueBar({
       </section>
     );
   }
+
+  const upcomingList: UpcomingTournament[] =
+    upcoming && upcoming.length >= 5
+      ? upcoming
+      : Array.from({ length: 5 }, (_, idx) => {
+          const seasonNumber = season.seasonNumber + idx + 1;
+          return {
+            id: `ipl-2027-s${seasonNumber}`,
+            seasonNumber,
+            seasonLabel: `Season ${seasonNumber}`,
+            status: "upcoming",
+            format: "T5 Knockout",
+            teamsCount: 8,
+            fixturesCount: 7,
+          };
+        });
 
   return (
     <section className="card queue-card" aria-label="Tournament watch and queue controls">
@@ -166,6 +194,26 @@ export function TournamentQueueBar({
             </div>
           );
         })}
+      </div>
+
+      <div className="upcoming-section" aria-label="Upcoming tournaments">
+        <h3 className="upcoming-heading">Upcoming Tournaments (Next {upcomingList.length})</h3>
+        <div className="fixture-strip" role="list" aria-label="Upcoming tournament seasons">
+          {upcomingList.map((nextSeason, idx) => (
+            <div key={nextSeason.id} role="listitem" className="fixture-chip">
+              <div className="fixture-chip-top">
+                <span className="fixture-round">{nextSeason.seasonLabel}</span>
+                <span className="fixture-status fixture-status-upcoming">
+                  {idx === 0 ? "UP NEXT" : "UPCOMING"}
+                </span>
+              </div>
+              <div className="fixture-teams">{nextSeason.format}</div>
+              <p className="muted" style={{ fontSize: "0.72rem", margin: 0 }}>
+                {nextSeason.teamsCount} teams · {nextSeason.fixturesCount} matches
+              </p>
+            </div>
+          ))}
+        </div>
       </div>
     </section>
   );

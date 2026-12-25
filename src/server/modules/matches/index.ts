@@ -143,6 +143,37 @@ export function createMatchesRouter(
   return router;
 }
 
+export interface UpcomingTournamentPreview {
+  id: string;
+  seasonNumber: number;
+  seasonLabel: string;
+  status: "upcoming";
+  format: string;
+  teamsCount: number;
+  fixturesCount: number;
+}
+
+export function buildUpcomingTournaments(
+  currentSeasonNumber: number,
+  count = 5,
+): UpcomingTournamentPreview[] {
+  const safeCount = Math.max(5, Math.floor(count));
+  const list: UpcomingTournamentPreview[] = [];
+  for (let i = 1; i <= safeCount; i++) {
+    const seasonNumber = currentSeasonNumber + i;
+    list.push({
+      id: `ipl-2027-s${seasonNumber}`,
+      seasonNumber,
+      seasonLabel: `Season ${seasonNumber}`,
+      status: "upcoming",
+      format: "T5 Knockout",
+      teamsCount: 8,
+      fixturesCount: 7,
+    });
+  }
+  return list;
+}
+
 export function createTournamentRouter(
   store: MatchStore,
   onActivity?: (matchId?: string) => void,
@@ -167,6 +198,8 @@ export function createTournamentRouter(
           tx.getFixturesByTournament(requestedId),
         );
         const snapshot = await store.getTournamentSnapshot();
+        const baseSeasonNum =
+          snapshot.activeSeason?.tournament.seasonNumber ?? tournament.seasonNumber;
         res.json({
           season: {
             ...tournament,
@@ -177,11 +210,13 @@ export function createTournamentRouter(
             })),
           },
           history: snapshot.history,
+          upcoming: buildUpcomingTournaments(baseSeasonNum, 5),
         });
         return;
       }
 
       const snapshot = await store.getTournamentSnapshot();
+      const baseSeasonNum = snapshot.activeSeason?.tournament.seasonNumber ?? 0;
       res.json({
         season: snapshot.activeSeason
           ? {
@@ -194,6 +229,7 @@ export function createTournamentRouter(
             }
           : null,
         history: snapshot.history,
+        upcoming: buildUpcomingTournaments(baseSeasonNum, 5),
       });
     } catch (err) {
       console.error("GET /api/tournament error:", err);

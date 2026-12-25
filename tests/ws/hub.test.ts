@@ -466,8 +466,14 @@ describe("M2: Live-only default, MAX_REPLAY_BALLS cap, and 4-case cycle-scoped r
 
       const tourRes = await fetch(`${baseUrl}/api/tournament?id=ipl-2027-s1`);
       expect(tourRes.status).toBe(200);
-      const tourJson = (await tourRes.json()) as { season: { id: string } };
+      const tourJson = (await tourRes.json()) as {
+        season: { id: string };
+        upcoming: Array<{ seasonNumber: number; status: string }>;
+      };
       expect(tourJson.season.id).toBe("ipl-2027-s1");
+      expect(tourJson.upcoming.length).toBeGreaterThanOrEqual(5);
+      expect(tourJson.upcoming.map((u) => u.seasonNumber)).toEqual([2, 3, 4, 5, 6]);
+      expect(tourJson.upcoming.every((u) => u.status === "upcoming")).toBe(true);
 
       const missingTourRes = await fetch(`${baseUrl}/api/tournament?id=does-not-exist`);
       expect(missingTourRes.status).toBe(404);

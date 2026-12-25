@@ -17,6 +17,7 @@ import {
   type QueueFixture,
   type QueueSeason,
   type QueueTeamSummary,
+  type UpcomingTournament,
 } from "@/components/TournamentQueueBar";
 
 export interface ScorecardSnapshot {
@@ -193,6 +194,7 @@ export function MatchFeedPanel({
   prefsRef.current = prefs;
 
   const [season, setSeason] = useState<QueueSeason | null>(null);
+  const [upcoming, setUpcoming] = useState<UpcomingTournament[]>([]);
   const [liveMatch, setLiveMatch] = useState<MatchSummary | null>(null);
   const liveMatchRef = useRef<MatchSummary | null>(null);
   liveMatchRef.current = liveMatch;
@@ -247,9 +249,13 @@ export function MatchFeedPanel({
       }
 
       if (tRes.ok) {
-        const tData = (await tRes.json()) as { season: QueueSeason | null };
+        const tData = (await tRes.json()) as {
+          season: QueueSeason | null;
+          upcoming?: UpcomingTournament[];
+        };
         if (mountedRef.current) {
           setSeason(tData.season);
+          setUpcoming(tData.upcoming ?? []);
         }
       }
       if (mountedRef.current) {
@@ -683,6 +689,7 @@ export function MatchFeedPanel({
     <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
       <TournamentQueueBar
         season={season}
+        upcoming={upcoming}
         loading={loading}
         error={error}
         isFollowingTournament={isFollowingSeason}
