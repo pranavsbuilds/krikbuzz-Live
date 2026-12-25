@@ -11,6 +11,7 @@ A running log of real engineering, infrastructure, and trade-off problems encoun
 | [003](./003-tsc-commonjs-json-import-attribute.md) | `tsc -p tsconfig.server.json` failed on `with { type: "json" }` import attribute | Solved | Removed the ESM import attribute so `teams.json` compiles cleanly under NodeNext/CommonJS and is emitted to `dist/` |
 | [004](./004-windows-node-env-start-script.md) | `npm run start` failed on Windows (`'NODE_ENV' is not recognized`) | Solved | Added `cross-env` to `dependencies` and prefixed `npm run start` with `cross-env` |
 | [005](./005-unbounded-replay-and-tournament-retention.md) | Unbounded `since=0` replay spam, duplicate index, & 38-day Supabase Free storage cap | Solved | Live-only WS default, `MAX_REPLAY_BALLS=500`, 4-case `cycle`-scoped `watch_state`, Watch/Queue UI, dropped duplicate index, & `TOURNAMENT_RETENTION_COUNT=1150` |
+| [006](./006-supabase-ssl-and-idle-timeout-defaults.md) | Supabase `pg` SSL `sslmode` override & `SIM_IDLE_TIMEOUT_MS=180000` fallback mismatch | Solved | Defaulted `parseIdleTimeoutMs` to `0` (24/7 continuous ticking); added `buildPoolConfig` stripping `sslmode`, Supabase SSL, pool caps/timeouts, and `pool.on("error")` |
 
 ## Entry Template
 

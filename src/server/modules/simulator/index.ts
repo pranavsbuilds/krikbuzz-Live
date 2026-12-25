@@ -45,6 +45,7 @@ export const simulatorRouter = Router();
 
 export {
   DemoSimulatorLoop,
+  parseIdleTimeoutMs,
   type DemoSimulatorLoopOptions,
 } from "./loop.js";
 export {

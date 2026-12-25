@@ -8,6 +8,17 @@ export interface DemoSimulatorLoopOptions {
   autoStart?: boolean;
 }
 
+/**
+ * Parses SIM_IDLE_TIMEOUT_MS safely. Missing, empty, invalid, or <= 0 values
+ * return 0 so the demo simulator never pauses by default (e.g. Supabase Free / VPS).
+ * Pass a positive integer (e.g. 180000) only when opting back into Neon Free idle gating.
+ */
+export function parseIdleTimeoutMs(raw: string | undefined): number {
+  if (raw === undefined || raw.trim() === "") return 0;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 0;
+}
+
 export class DemoSimulatorLoop {
   private readonly matchId: string;
   private readonly intervalMs: number;
@@ -27,7 +38,7 @@ export class DemoSimulatorLoop {
     this.intervalMs =
       options?.intervalMs ?? Number(process.env.SIM_INTERVAL_MS || 2500);
     this.idleTimeoutMs =
-      options?.idleTimeoutMs ?? Number(process.env.SIM_IDLE_TIMEOUT_MS ?? 180000);
+      options?.idleTimeoutMs ?? parseIdleTimeoutMs(process.env.SIM_IDLE_TIMEOUT_MS);
     this.getActiveClients = options?.getActiveClients;
   }
 

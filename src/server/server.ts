@@ -6,14 +6,18 @@ import { runMigrations } from "./db/migrations.js";
 import { DEMO_MATCH_ID, seedAdminUserFromEnv, seedDemoMatch } from "./db/seed.js";
 import { createApp } from "./index.js";
 import { MemoryMatchStore, PgMatchStore, type MatchStore } from "./modules/matches/index.js";
-import { DemoSimulatorLoop, SimulatorService } from "./modules/simulator/index.js";
+import {
+  DemoSimulatorLoop,
+  SimulatorService,
+  parseIdleTimeoutMs,
+} from "./modules/simulator/index.js";
 import { MatchWsHub } from "./modules/ws/index.js";
 
 const dev = process.env.NODE_ENV !== "production";
 const port = Number(process.env.PORT ?? 3000);
 const simAutoStart = (process.env.SIM_AUTO_START ?? "true").toLowerCase() !== "false";
 const simIntervalMs = Number(process.env.SIM_INTERVAL_MS ?? 2500);
-const simIdleTimeoutMs = Number(process.env.SIM_IDLE_TIMEOUT_MS ?? 180000);
+const simIdleTimeoutMs = parseIdleTimeoutMs(process.env.SIM_IDLE_TIMEOUT_MS);
 const ballRetentionCount = Number(process.env.BALL_RETENTION_COUNT ?? 5000);
 const tournamentRetentionCount = Number(process.env.TOURNAMENT_RETENTION_COUNT ?? 1150);
 const maxReplayBalls = Number(process.env.MAX_REPLAY_BALLS ?? 500);
