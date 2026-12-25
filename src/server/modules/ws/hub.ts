@@ -105,7 +105,10 @@ export interface WsLeaderboardUpdateMessage {
   cycle: number;
   innings: 1 | 2;
   overNum: number;
+  scope?: "season" | "match";
+  tournamentId?: string | null;
   leaderboard: LeaderboardEntry[];
+  matchLeaderboard?: LeaderboardEntry[];
 }
 
 export interface WsReplayTruncatedMessage {

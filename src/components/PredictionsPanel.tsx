@@ -29,6 +29,46 @@ interface LeaderboardEntry {
   scoredCount: number;
 }
 
+type LeaderboardScope = "season" | "match";
+
+interface LeaderboardViewState {
+  top10: LeaderboardEntry[];
+  currentUserEntry: LeaderboardEntry | null;
+  totalPlayers: number;
+}
+
+const EMPTY_LEADERBOARD: LeaderboardViewState = {
+  top10: [],
+  currentUserEntry: null,
+  totalPlayers: 0,
+};
+
+function parseJwtSub(token: string | null): string | null {
+  if (!token) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3 || !parts[1]) return null;
+  try {
+    const padded = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const json = JSON.parse(atob(padded)) as { sub?: unknown };
+    return typeof json.sub === "string" ? json.sub : null;
+  } catch {
+    return null;
+  }
+}
+
+function buildLeaderboardViewFromList(
+  entries: LeaderboardEntry[],
+  userId: string | null,
+): LeaderboardViewState {
+  return {
+    top10: entries.slice(0, 10),
+    currentUserEntry: userId
+      ? (entries.find((e) => e.userId === userId) ?? null)
+      : null,
+    totalPlayers: entries.length,
+  };
+}
+
 interface PredictionsPanelProps {
   matchId?: string;
   oversPerInnings?: number;
@@ -58,37 +98,76 @@ export function PredictionsPanel({
   const [startedOvers, setStartedOvers] = useState<Record<string, boolean>>({});
   const [predictions, setPredictions] = useState<Record<string, PredictionItem>>({});
   const [persistedKeys, setPersistedKeys] = useState<Record<string, boolean>>({});
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [scope, setScope] = useState<LeaderboardScope>("season");
+  const [seasonState, setSeasonState] =
+    useState<LeaderboardViewState>(EMPTY_LEADERBOARD);
+  const [matchState, setMatchState] =
+    useState<LeaderboardViewState>(EMPTY_LEADERBOARD);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+
+  const currentUserId = parseJwtSub(token);
 
   // Per-over serialized request queue so rapid taps execute strictly POST -> PUT
   const queueRef = useRef<Map<string, Promise<void>>>(new Map());
   const persistedRef = useRef<Record<string, boolean>>({});
   persistedRef.current = persistedKeys;
+  const seasonNumberRef = useRef<number | null>(null);
 
   const refreshData = useCallback(async () => {
     try {
-      const [matchRes, lbRes] = await Promise.all([
+      const authHeaders: HeadersInit | undefined = token
+        ? { Authorization: `Bearer ${token}` }
+        : undefined;
+
+      const [matchRes, seasonLbRes, matchLbRes] = await Promise.all([
         fetch("/api/matches"),
-        fetch(`/api/matches/${matchId}/leaderboard`),
+        fetch(`/api/matches/${matchId}/leaderboard?scope=season`, {
+          headers: authHeaders,
+        }),
+        fetch(`/api/matches/${matchId}/leaderboard?scope=match`, {
+          headers: authHeaders,
+        }),
       ]);
 
       if (matchRes.ok) {
         const matchData = await matchRes.json();
         const current = (matchData.matches ?? []).find(
-          (m: { id: string; currentInnings?: 1 | 2; status?: string }) => m.id === matchId,
+          (m: {
+            id: string;
+            currentInnings?: 1 | 2;
+            status?: string;
+            tournament?: { seasonNumber?: number } | null;
+          }) => m.id === matchId,
         );
         if (current) {
           setInnings(
             current.status === "innings_break" ? 2 : (current.currentInnings ?? 1),
           );
+          if (typeof current.tournament?.seasonNumber === "number") {
+            seasonNumberRef.current = current.tournament.seasonNumber;
+          }
         }
       }
 
-      if (lbRes.ok) {
-        const lbData = await lbRes.json();
-        setLeaderboard(lbData.leaderboard ?? []);
+      if (seasonLbRes.ok) {
+        const lbData = await seasonLbRes.json();
+        const top10 = (lbData.leaderboard ?? []) as LeaderboardEntry[];
+        setSeasonState({
+          top10,
+          currentUserEntry: lbData.currentUserEntry ?? null,
+          totalPlayers: lbData.totalPlayers ?? top10.length,
+        });
+      }
+
+      if (matchLbRes.ok) {
+        const lbData = await matchLbRes.json();
+        const top10 = (lbData.leaderboard ?? []) as LeaderboardEntry[];
+        setMatchState({
+          top10,
+          currentUserEntry: lbData.currentUserEntry ?? null,
+          totalPlayers: lbData.totalPlayers ?? top10.length,
+        });
       }
 
       if (token) {
@@ -139,9 +218,34 @@ export function PredictionsPanel({
           setStartedOvers({});
           setPredictions({});
           setPersistedKeys({});
-          setLeaderboard([]);
+          setMatchState(EMPTY_LEADERBOARD);
+          const nextSeason =
+            typeof msg.seasonNumber === "number" ? msg.seasonNumber : null;
+          if (
+            nextSeason !== null &&
+            seasonNumberRef.current !== null &&
+            nextSeason !== seasonNumberRef.current
+          ) {
+            setSeasonState(EMPTY_LEADERBOARD);
+          }
+          if (nextSeason !== null) {
+            seasonNumberRef.current = nextSeason;
+          }
         } else if (msg.type === "leaderboard_update") {
-          setLeaderboard(msg.leaderboard ?? []);
+          const list = (msg.leaderboard ?? []) as LeaderboardEntry[];
+          if (msg.scope !== "match") {
+            setSeasonState(buildLeaderboardViewFromList(list, currentUserId));
+          }
+          if (Array.isArray(msg.matchLeaderboard)) {
+            setMatchState(
+              buildLeaderboardViewFromList(
+                msg.matchLeaderboard as LeaderboardEntry[],
+                currentUserId,
+              ),
+            );
+          } else if (msg.scope === "match") {
+            setMatchState(buildLeaderboardViewFromList(list, currentUserId));
+          }
           if (token) {
             void fetch(`/api/matches/${matchId}/predictions`, {
               headers: { Authorization: `Bearer ${token}` },
@@ -170,7 +274,7 @@ export function PredictionsPanel({
     return () => {
       ws.close();
     };
-  }, [matchId, token]);
+  }, [currentUserId, matchId, token]);
 
   const handleTapBucket = (over: number, bucket: PredictionBucket) => {
     if (!token) {
@@ -340,36 +444,120 @@ export function PredictionsPanel({
       </div>
 
       <div>
-        <h3 style={{ fontSize: "0.95rem", marginBottom: "0.4rem" }}>Live Leaderboard</h3>
-        {leaderboard.length === 0 ? (
-          <p className="muted" style={{ fontSize: "0.82rem" }}>
-            No predictions yet in this match cycle.
-          </p>
-        ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-            {leaderboard.map((entry) => (
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "0.5rem",
+            marginBottom: "0.5rem",
+            flexWrap: "wrap",
+          }}
+        >
+          <h3 style={{ fontSize: "0.95rem" }}>
+            Live Leaderboard
+            {((scope === "season" ? seasonState : matchState).totalPlayers > 0) && (
+              <span className="muted" style={{ fontSize: "0.75rem", marginLeft: "0.4rem" }}>
+                Top 10 of {(scope === "season" ? seasonState : matchState).totalPlayers}
+              </span>
+            )}
+          </h3>
+          <div style={{ display: "flex", gap: "0.35rem" }} role="group" aria-label="Leaderboard scope">
+            <button
+              type="button"
+              className={`mini-btn ${scope === "season" ? "mini-btn-active" : ""}`}
+              aria-pressed={scope === "season"}
+              onClick={() => setScope("season")}
+            >
+              Season
+            </button>
+            <button
+              type="button"
+              className={`mini-btn ${scope === "match" ? "mini-btn-active" : ""}`}
+              aria-pressed={scope === "match"}
+              onClick={() => setScope("match")}
+            >
+              This Match
+            </button>
+          </div>
+        </div>
+
+        {(() => {
+          const activeView = scope === "season" ? seasonState : matchState;
+          if (activeView.top10.length === 0) {
+            return (
+              <p className="muted" style={{ fontSize: "0.82rem" }}>
+                {scope === "season"
+                  ? "No predictions yet in this season."
+                  : "No predictions yet in this match cycle."}
+              </p>
+            );
+          }
+
+          const renderRow = (entry: LeaderboardEntry) => {
+            const isYou = Boolean(currentUserId && entry.userId === currentUserId);
+            return (
               <div
-                key={entry.userId}
+                key={`${scope}-${entry.userId}`}
                 style={{
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "center",
                   padding: "0.45rem 0.7rem",
-                  background: "var(--surface-elevated)",
+                  background: isYou
+                    ? "rgba(34, 197, 94, 0.14)"
+                    : "var(--surface-elevated)",
+                  border: isYou
+                    ? "1px solid var(--accent)"
+                    : "1px solid transparent",
                   borderRadius: "0.45rem",
                   fontSize: "0.85rem",
                 }}
               >
                 <span>
                   <strong>#{entry.rank}</strong> {entry.name}
+                  {isYou && (
+                    <span
+                      className="status-pill"
+                      style={{
+                        marginLeft: "0.4rem",
+                        color: "#86efac",
+                        borderColor: "rgba(34, 197, 94, 0.5)",
+                      }}
+                    >
+                      You
+                    </span>
+                  )}
                 </span>
                 <span style={{ fontVariantNumeric: "tabular-nums" }}>
                   <strong>{entry.points}</strong> pts · {entry.exactHits} exact
                 </span>
               </div>
-            ))}
-          </div>
-        )}
+            );
+          };
+
+          const showPinnedCurrentUser =
+            activeView.currentUserEntry !== null &&
+            activeView.currentUserEntry.rank > 10;
+
+          return (
+            <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
+              {activeView.top10.map(renderRow)}
+              {showPinnedCurrentUser && activeView.currentUserEntry && (
+                <>
+                  <div
+                    className="muted"
+                    aria-hidden="true"
+                    style={{ textAlign: "center", fontSize: "0.75rem", lineHeight: 1 }}
+                  >
+                    ···
+                  </div>
+                  {renderRow(activeView.currentUserEntry)}
+                </>
+              )}
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

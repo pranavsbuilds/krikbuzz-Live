@@ -365,4 +365,101 @@ describe("M4-M2: Predictions API & Locking", () => {
       expect([201, 409]).toContain(postRes.status);
     });
   });
+
+  it("returns Season Top 10 by default, ?scope=match for current cycle, and highlights currentUserEntry outside Top 10", async () => {
+    await withApi(async ({ baseUrl, store }) => {
+      const match = await store.getMatch(DEMO_MATCH_ID);
+      const tournamentId = match!.tournamentId!;
+      await store.upsertTournament(
+        {
+          id: tournamentId,
+          seasonNumber: 1,
+          seasonLabel: "Season 1",
+          status: "live",
+          championTeamId: null,
+          championTeamName: null,
+          createdAt: "2026-12-25T00:00:00.000Z",
+          completedAt: null,
+        },
+        [
+          {
+            id: "f-prev",
+            tournamentId,
+            round: "QF",
+            slot: 1,
+            teamAId: "csk",
+            teamBId: "mi",
+            status: "completed",
+            toss: null,
+            winnerTeamId: "csk",
+            resultSummary: "CSK won",
+            innings1: null,
+            innings2: null,
+            simulatedFast: false,
+            cycle: 0,
+            completedAt: "2026-12-25T00:30:00.000Z",
+          },
+        ],
+      );
+
+      // Seed 12 players in cycle 0 (same season), with User 12 having 0 pts
+      await store.withTransaction(async (tx) => {
+        for (let i = 1; i <= 12; i++) {
+          await tx.insertPrediction({
+            id: `p-c0-${i}`,
+            matchId: DEMO_MATCH_ID,
+            cycle: 0,
+            userId: `u-${i}`,
+            userName: `Player ${String(i).padStart(2, "0")}`,
+            innings: 1,
+            overNum: 0,
+            bucket: i <= 11 ? "0-5" : "11+",
+          });
+        }
+        await tx.scorePendingOverPredictions(
+          DEMO_MATCH_ID,
+          0,
+          1,
+          0,
+          2,
+          "0-5",
+          (pred, actual) => (pred === actual ? 10 : 0),
+        );
+      });
+
+      const player12Token = signJwt(
+        { sub: "u-12", email: "p12@test.com", name: "Player 12", role: "fan" },
+        TEST_SECRET,
+      );
+
+      // Unauthenticated -> Top 10 only, currentUserEntry null
+      const anonRes = await fetch(`${baseUrl}/api/matches/${DEMO_MATCH_ID}/leaderboard`);
+      expect(anonRes.status).toBe(200);
+      const anonBody = await anonRes.json();
+      expect(anonBody.scope).toBe("season");
+      expect(anonBody.leaderboard).toHaveLength(10);
+      expect(anonBody.totalPlayers).toBe(12);
+      expect(anonBody.currentUserEntry).toBeNull();
+
+      // Authenticated as Player 12 -> Top 10 + currentUserEntry at rank 12
+      const p12Res = await fetch(`${baseUrl}/api/matches/${DEMO_MATCH_ID}/leaderboard`, {
+        headers: { Authorization: `Bearer ${player12Token}` },
+      });
+      const p12Body = await p12Res.json();
+      expect(p12Body.leaderboard).toHaveLength(10);
+      expect(p12Body.currentUserEntry).toMatchObject({
+        rank: 12,
+        userId: "u-12",
+        points: 0,
+      });
+
+      // ?scope=match returns only current cycle (1) -> empty
+      const matchScopeRes = await fetch(
+        `${baseUrl}/api/matches/${DEMO_MATCH_ID}/leaderboard?scope=match`,
+      );
+      const matchScopeBody = await matchScopeRes.json();
+      expect(matchScopeBody.scope).toBe("match");
+      expect(matchScopeBody.leaderboard).toEqual([]);
+    });
+  });
 });

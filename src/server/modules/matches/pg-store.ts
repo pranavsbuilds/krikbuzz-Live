@@ -408,6 +408,18 @@ export class PgMatchStore implements MatchStore {
     return res.rows.map(mapPredictionRow);
   }
 
+  private mapLeaderboardRows(rows: Record<string, unknown>[]): LeaderboardEntry[] {
+    return rows.map((row, idx) => ({
+      rank: idx + 1,
+      userId: String(row.user_id),
+      name: String(row.name),
+      points: Number(row.points),
+      exactHits: Number(row.exact_hits),
+      predictionsCount: Number(row.predictions_count),
+      scoredCount: Number(row.scored_count),
+    }));
+  }
+
   async getLeaderboard(matchId: string, cycle: number): Promise<LeaderboardEntry[]> {
     const res = await this.pool.query(
       `SELECT
@@ -423,15 +435,33 @@ export class PgMatchStore implements MatchStore {
        ORDER BY points DESC, exact_hits DESC, name ASC`,
       [matchId, cycle],
     );
-    return res.rows.map((row, idx) => ({
-      rank: idx + 1,
-      userId: String(row.user_id),
-      name: String(row.name),
-      points: Number(row.points),
-      exactHits: Number(row.exact_hits),
-      predictionsCount: Number(row.predictions_count),
-      scoredCount: Number(row.scored_count),
-    }));
+    return this.mapLeaderboardRows(res.rows);
+  }
+
+  async getSeasonLeaderboard(
+    matchId: string,
+    tournamentId: string,
+  ): Promise<LeaderboardEntry[]> {
+    const res = await this.pool.query(
+      `SELECT
+         p.user_id,
+         MAX(p.user_name) AS name,
+         COALESCE(SUM(CASE WHEN p.status = 'scored' THEN p.points ELSE 0 END), 0)::int AS points,
+         COUNT(*) FILTER (WHERE p.status = 'scored' AND p.points = 10)::int AS exact_hits,
+         COUNT(*)::int AS predictions_count,
+         COUNT(*) FILTER (WHERE p.status = 'scored')::int AS scored_count
+       FROM predictions p
+       WHERE p.match_id = $1
+         AND p.cycle IN (
+           SELECT tf.cycle
+           FROM tournament_fixtures tf
+           WHERE tf.tournament_id = $2 AND tf.cycle IS NOT NULL
+         )
+       GROUP BY p.user_id
+       ORDER BY points DESC, exact_hits DESC, name ASC`,
+      [matchId, tournamentId],
+    );
+    return this.mapLeaderboardRows(res.rows);
   }
 
   async updateBallCommentary(

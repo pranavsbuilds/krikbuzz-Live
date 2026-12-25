@@ -12,6 +12,18 @@ import { KeyedMutex } from "../simulator/mutex.js";
 import { PREDICTION_BUCKETS, isValidBucket } from "./scoring.js";
 
 export const VALID_BUCKETS = PREDICTION_BUCKETS;
+export const LEADERBOARD_TOP_LIMIT = 10;
+export type LeaderboardScope = "season" | "match";
+
+export interface LeaderboardResult {
+  matchId: string;
+  cycle: number;
+  tournamentId: string | null;
+  scope: LeaderboardScope;
+  leaderboard: LeaderboardEntry[];
+  currentUserEntry: LeaderboardEntry | null;
+  totalPlayers: number;
+}
 export { isValidBucket };
 
 export class PredictionValidationError extends Error {
@@ -272,16 +284,28 @@ export class PredictionsService {
 
   async getLeaderboard(
     matchId: string,
-  ): Promise<{ matchId: string; cycle: number; leaderboard: LeaderboardEntry[] }> {
+    scope: LeaderboardScope = "season",
+    currentUserId?: string,
+  ): Promise<LeaderboardResult> {
     const match = await this.store.getMatch(matchId);
     if (!match) {
       throw new PredictionNotFoundError(`Match not found: ${matchId}`);
     }
-    const leaderboard = await this.store.getLeaderboard(match.id, match.cycle);
+    const useSeason = scope === "season" && Boolean(match.tournamentId);
+    const entries = useSeason
+      ? await this.store.getSeasonLeaderboard(match.id, match.tournamentId!)
+      : await this.store.getLeaderboard(match.id, match.cycle);
+
     return {
       matchId: match.id,
       cycle: match.cycle,
-      leaderboard,
+      tournamentId: match.tournamentId,
+      scope: useSeason ? "season" : "match",
+      leaderboard: entries.slice(0, LEADERBOARD_TOP_LIMIT),
+      currentUserEntry: currentUserId
+        ? (entries.find((entry) => entry.userId === currentUserId) ?? null)
+        : null,
+      totalPlayers: entries.length,
     };
   }
 }
