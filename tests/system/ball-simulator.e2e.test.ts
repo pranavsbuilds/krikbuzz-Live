@@ -225,4 +225,178 @@ describe("BS-M8: Full Ball Simulator System E2E", () => {
       await new Promise<void>((r) => server.close(() => r()));
     }
   });
+
+  it("M4: verifies live-only default, mid-tournament/post-tournament watch_state, cycle replay API, and tournament pruning", async () => {
+    const store = new MemoryMatchStore();
+    await seedDemoMatch(store);
+
+    const hub = new MatchWsHub({ store, maxReplayBalls: 50 });
+    const simulatorService = new SimulatorService({
+      store,
+      broadcast: (matchId, evt) => hub.broadcast(matchId, evt),
+      commentaryGenerator: async (ball) => ({
+        commentary: `${ball.overLabel} E2E line for ${ball.batterName}.`,
+        source: "fallback",
+      }),
+      tournamentRetentionCount: 1,
+      defaultPreOverPauseTicks: 0,
+    });
+
+    const app = createApp({ store, simulatorService, maxReplayBalls: 50 });
+    const server = http.createServer(app);
+    hub.attach(server);
+    await new Promise<void>((r) => server.listen(0, r));
+    const { port } = server.address() as AddressInfo;
+    const baseUrl = `http://127.0.0.1:${port}`;
+    const wsUrl = `ws://127.0.0.1:${port}/ws`;
+
+    const adminToken = signJwt(
+      { sub: "e2e-admin", email: "admin@krikbuzz.test", name: "Admin", role: "admin" },
+      E2E_SECRET,
+    );
+
+    const simulate = async (scenario: string) => {
+      const res = await fetch(`${baseUrl}/api/matches/demo/simulate`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ scenario }),
+      });
+      expect(res.status).toBe(200);
+    };
+
+    const advanceToCycle = async (targetCycle: number) => {
+      let safety = 0;
+      while (safety < 120) {
+        const matchNow = await store.getMatch(DEMO_MATCH_ID);
+        if (matchNow?.cycle === targetCycle) return;
+        const scenario =
+          matchNow?.currentInnings === 1 && matchNow.status === "live"
+            ? "wicket"
+            : matchNow?.currentInnings === 2 && matchNow.status === "live"
+              ? "6"
+              : "dot";
+        await simulate(scenario);
+        safety += 1;
+      }
+      throw new Error(`Did not reach cycle ${targetCycle}`);
+    };
+
+    try {
+      // Seed 2 balls in Season 1 FINAL (cycle 1)
+      await simulate("dot");
+      await simulate("4");
+      const seqAfterTwo = (await store.getMatch(DEMO_MATCH_ID))!.lastSeq;
+      expect(seqAfterTwo).toBe(2);
+
+      // 1. Brand-new client omitting `since` gets live-only (0 historic balls)
+      const freshClient = await connectClient(`${wsUrl}?matchId=demo`);
+      await waitFor(
+        () => freshClient.messages.some((m) => m.type === "connected"),
+        2000,
+        "fresh client connected",
+      );
+      await new Promise((r) => setTimeout(r, 40));
+      expect(freshClient.messages.filter((m) => m.type === "ball")).toHaveLength(0);
+      freshClient.ws.close();
+
+      // 2. Roll Season 1 FINAL -> Season 2 QF1 (cycle 2)
+      await advanceToCycle(2);
+      const seqAtSeason2Start = (await store.getMatch(DEMO_MATCH_ID))!.lastSeq;
+
+      // Client returning from Season 1 (cycle 1, since=1) gets tournament_ended and 0 balls
+      const postTourClient = await connectClient(
+        `${wsUrl}?matchId=demo&cycle=1&since=1`,
+      );
+      await waitFor(
+        () => postTourClient.messages.some((m) => m.type === "watch_state"),
+        2000,
+        "tournament_ended watch_state",
+      );
+      expect(postTourClient.messages.filter((m) => m.type === "ball")).toHaveLength(0);
+      expect(postTourClient.messages.find((m) => m.type === "watch_state")).toMatchObject({
+        type: "watch_state",
+        reason: "tournament_ended",
+        watchedCycle: 1,
+        currentCycle: 2,
+        tournament: { id: "ipl-2027-s1" },
+      });
+      postTourClient.ws.close();
+
+      // 3. Play 2 balls in Season 2 QF1 (cycle 2), then roll into Season 2 QF2 (cycle 3)
+      await simulate("dot");
+      await simulate("4");
+      const midCycle2Seq = (await store.getMatch(DEMO_MATCH_ID))!.lastSeq;
+      await advanceToCycle(3);
+
+      // Client returning from Season 2 QF1 gets match_ended_same_tournament and 0 skipped balls
+      const midTourClient = await connectClient(
+        `${wsUrl}?matchId=demo&cycle=2&since=${midCycle2Seq}`,
+      );
+      await waitFor(
+        () => midTourClient.messages.some((m) => m.type === "watch_state"),
+        2000,
+        "match_ended_same_tournament watch_state",
+      );
+      expect(midTourClient.messages.filter((m) => m.type === "ball")).toHaveLength(0);
+      expect(midTourClient.messages.find((m) => m.type === "watch_state")).toMatchObject({
+        type: "watch_state",
+        reason: "match_ended_same_tournament",
+        watchedCycle: 2,
+        currentCycle: 3,
+      });
+      midTourClient.ws.close();
+
+      // Remaining balls of cycle 2 are still fetchable for paced 1 ball/s replay
+      const replayRes = await fetch(
+        `${baseUrl}/api/matches/demo/balls?cycle=2&since=${midCycle2Seq}`,
+      );
+      expect(replayRes.status).toBe(200);
+      const replayJson = (await replayRes.json()) as {
+        balls: Array<{ seq: number; cycle: number }>;
+      };
+      expect(replayJson.balls.length).toBeGreaterThan(0);
+      expect(replayJson.balls.every((b) => b.cycle === 2 && b.seq > midCycle2Seq)).toBe(true);
+
+      // 4. Advance rest of Season 2 (cycles 3 -> 9 -> Season 3) so Season 1 is pruned (> retentionCount=1)
+      let safety = 0;
+      while (safety < 12) {
+        const matchNow = await store.getMatch(DEMO_MATCH_ID);
+        if (matchNow?.tournamentId === "ipl-2027-s3") break;
+        await advanceToCycle((matchNow?.cycle ?? 3) + 1);
+        safety += 1;
+      }
+      await simulatorService.flushCommentary();
+      await new Promise((r) => setTimeout(r, 40));
+
+      const matchSeason3 = await store.getMatch(DEMO_MATCH_ID);
+      expect(matchSeason3?.tournamentId).toBe("ipl-2027-s3");
+      expect(matchSeason3!.lastSeq).toBeGreaterThan(seqAtSeason2Start);
+      expect(await store.getTournamentById("ipl-2027-s1")).toBeNull();
+      expect(await store.getTournamentById("ipl-2027-s2")).not.toBeNull();
+      expect(await store.getBallsForCycle(DEMO_MATCH_ID, 1, 0)).toHaveLength(0);
+
+      // Returning client from pruned Season 1 gets expired watch_state
+      const expiredClient = await connectClient(
+        `${wsUrl}?matchId=demo&cycle=1&since=0`,
+      );
+      await waitFor(
+        () => expiredClient.messages.some((m) => m.type === "watch_state"),
+        2000,
+        "expired watch_state",
+      );
+      expect(expiredClient.messages.find((m) => m.type === "watch_state")).toMatchObject({
+        type: "watch_state",
+        reason: "expired",
+        watchedCycle: 1,
+      });
+      expiredClient.ws.close();
+    } finally {
+      await simulatorService.flushCommentary();
+      await hub.close();
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
 });

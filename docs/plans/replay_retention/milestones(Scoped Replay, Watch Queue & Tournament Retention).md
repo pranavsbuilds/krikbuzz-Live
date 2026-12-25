@@ -117,8 +117,8 @@ Model recommendations follow `.agents/skills/prompt-to-plan/references/models.md
     - Season rollover prunes the oldest completed tournament while `last_seq` continues monotonically and the 50-client `< 1s` test stays green.
 
 - **Gate ✅**
-  - [ ] `npm test` passes with zero failures (including `tests/system/ball-simulator.e2e.test.ts`)
-  - [ ] `npm run typecheck`, `npm run lint`, and `npm run build` all pass
+  - [x] `npm test` passes with zero failures (including `tests/system/ball-simulator.e2e.test.ts`)
+  - [x] `npm run typecheck`, `npm run lint`, and `npm run build` all pass
 
 ---
 
@@ -172,5 +172,5 @@ Complete these steps when deploying to **Supabase Free** for the Dec 26 → Jan 
 | M1 | Database Index Cleanup & Tournament-Based Pruning | ✅ Done | Gemini Helium (Extra High) | 1 | 7 |
 | M2 | Bounded Replay API & Match-Scoped WebSocket Hub | ✅ Done | Gemini Helium (High) | 0 | 3 |
 | M3 | Watch, Follow-Tournament & Per-Fixture Queue UI + 1 ball/s Replay | ✅ Done | Gemini Helium (High) | 4 | 2 |
-| M4 | Integration Testing & End-to-End Connectivity Verification | ⏳ Next | Gemini Helium (High) | 0 | 1 |
-| M5 | Documentation, Problem Log & Final Polish | — | Gemini Hydrogen (Medium) | 1 | 3 |
+| M4 | Integration Testing & End-to-End Connectivity Verification | ✅ Done | Gemini Helium (High) | 0 | 1 |
+| M5 | Documentation, Problem Log & Final Polish | ⏳ Next | Gemini Hydrogen (Medium) | 1 | 3 |
