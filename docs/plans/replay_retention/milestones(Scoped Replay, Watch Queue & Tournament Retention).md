@@ -63,11 +63,11 @@ Model recommendations follow `.agents/skills/prompt-to-plan/references/models.md
   - Add optional `?id=<tournamentId>` lookup on `GET /api/tournament` without changing default response shape.
 
 - **Gate ✅**
-  - [ ] `/ws?matchId=demo` (no `since`) emits `connected` and live balls only
-  - [ ] `GET /api/matches/:id/balls?since=0` respects `MAX_REPLAY_BALLS` and preserves `{ balls: [...] }`
-  - [ ] All 4 `cycle`-scoped return cases verified in `tests/ws/hub.test.ts`
-  - [ ] 50-concurrent-client fan-out test passes in `< 1000 ms` with zero duplicates
-  - [ ] `npm run typecheck` passes
+  - [x] `/ws?matchId=demo` (no `since`) emits `connected` and live balls only
+  - [x] `GET /api/matches/:id/balls?since=0` respects `MAX_REPLAY_BALLS` and preserves `{ balls: [...] }`
+  - [x] All 4 `cycle`-scoped return cases verified in `tests/ws/hub.test.ts`
+  - [x] 50-concurrent-client fan-out test passes in `< 1000 ms` with zero duplicates
+  - [x] `npm run typecheck` passes
 
 ---
 
@@ -170,7 +170,7 @@ Complete these steps when deploying to **Supabase Free** for the Dec 26 → Jan 
 | # | Milestone | Status | Model | New Files | Modified Files |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | M1 | Database Index Cleanup & Tournament-Based Pruning | ✅ Done | Gemini Helium (Extra High) | 1 | 7 |
-| M2 | Bounded Replay API & Match-Scoped WebSocket Hub | ⏳ Next | Gemini Helium (High) | 0 | 3 |
-| M3 | Watch, Follow-Tournament & Per-Fixture Queue UI + 1 ball/s Replay | — | Gemini Helium (High) | 4 | 2 |
+| M2 | Bounded Replay API & Match-Scoped WebSocket Hub | ✅ Done | Gemini Helium (High) | 0 | 3 |
+| M3 | Watch, Follow-Tournament & Per-Fixture Queue UI + 1 ball/s Replay | ⏳ Next | Gemini Helium (High) | 4 | 2 |
 | M4 | Integration Testing & End-to-End Connectivity Verification | — | Gemini Helium (High) | 0 | 1 |
 | M5 | Documentation, Problem Log & Final Polish | — | Gemini Hydrogen (Medium) | 1 | 3 |

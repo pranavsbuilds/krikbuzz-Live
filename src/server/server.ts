@@ -16,6 +16,7 @@ const simIntervalMs = Number(process.env.SIM_INTERVAL_MS ?? 2500);
 const simIdleTimeoutMs = Number(process.env.SIM_IDLE_TIMEOUT_MS ?? 180000);
 const ballRetentionCount = Number(process.env.BALL_RETENTION_COUNT ?? 5000);
 const tournamentRetentionCount = Number(process.env.TOURNAMENT_RETENTION_COUNT ?? 1150);
+const maxReplayBalls = Number(process.env.MAX_REPLAY_BALLS ?? 500);
 
 async function initStore(): Promise<MatchStore> {
   if (process.env.DATABASE_URL) {
@@ -44,7 +45,7 @@ async function main() {
   let demoLoop: DemoSimulatorLoop | null = null;
   const onActivity = () => demoLoop?.touchActivity();
 
-  const hub = new MatchWsHub({ store, onActivity });
+  const hub = new MatchWsHub({ store, onActivity, maxReplayBalls });
   const simulatorService = new SimulatorService({
     store,
     broadcast: (matchId, event) => hub.broadcast(matchId, event),
@@ -62,7 +63,7 @@ async function main() {
   const handle = nextApp.getRequestHandler();
   await nextApp.prepare();
 
-  const app = createApp({ store, simulatorService, onActivity });
+  const app = createApp({ store, simulatorService, onActivity, maxReplayBalls });
 
   // Delegate non-API, non-WS HTTP requests to Next.js
   app.all("*splat", (req, res) => {

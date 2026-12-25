@@ -2,11 +2,25 @@ import { Router } from "express";
 import { getTeamById, toTeamSummary } from "../simulator/teams.js";
 import type { MatchStore } from "./types.js";
 
+export interface MatchesRouterOptions {
+  maxReplayBalls?: number;
+}
+
+function resolveMaxReplayBalls(explicit?: number): number {
+  if (explicit !== undefined && Number.isFinite(explicit) && explicit > 0) {
+    return Math.floor(explicit);
+  }
+  const envVal = Number(process.env.MAX_REPLAY_BALLS);
+  return Number.isFinite(envVal) && envVal > 0 ? Math.floor(envVal) : 500;
+}
+
 export function createMatchesRouter(
   store: MatchStore,
   onActivity?: (matchId?: string) => void,
+  options?: MatchesRouterOptions,
 ): Router {
   const router = Router();
+  const maxReplayBalls = resolveMaxReplayBalls(options?.maxReplayBalls);
 
   // Required contract: GET /api/matches
   router.get("/", async (_req, res) => {
@@ -66,12 +80,14 @@ export function createMatchesRouter(
     }
   });
 
-  // Required contract: GET /api/matches/:id/balls?since=<seq>
+  // Required contract: GET /api/matches/:id/balls?since=<seq> (optional &cycle=<C>)
   router.get("/:id/balls", async (req, res) => {
     const matchId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
     onActivity?.(matchId);
     const sinceParam = req.query.since;
+    const cycleParam = req.query.cycle;
     let sinceSeq = 0;
+    let cycleNum: number | null = null;
 
     if (sinceParam !== undefined) {
       if (typeof sinceParam !== "string" || !/^\d+$/.test(sinceParam.trim())) {
@@ -81,6 +97,18 @@ export function createMatchesRouter(
       sinceSeq = Number(sinceParam.trim());
     }
 
+    if (cycleParam !== undefined) {
+      if (
+        typeof cycleParam !== "string" ||
+        !/^\d+$/.test(cycleParam.trim()) ||
+        Number(cycleParam.trim()) < 1
+      ) {
+        res.status(400).json({ error: "Query param 'cycle' must be a positive integer" });
+        return;
+      }
+      cycleNum = Number(cycleParam.trim());
+    }
+
     try {
       const match = await store.getMatch(matchId);
       if (!match) {
@@ -88,8 +116,24 @@ export function createMatchesRouter(
         return;
       }
 
-      const balls = await store.getBallsSince(matchId, sinceSeq);
-      res.json({ balls });
+      if (cycleNum !== null) {
+        const balls = await store.getBallsForCycle(matchId, cycleNum, sinceSeq);
+        res.json({ balls, cycle: cycleNum, truncated: false, skippedToSeq: null });
+        return;
+      }
+
+      if (store.getBallsSinceBounded) {
+        const result = await store.getBallsSinceBounded(matchId, sinceSeq, maxReplayBalls);
+        res.json({
+          balls: result.balls,
+          truncated: result.truncated,
+          skippedToSeq: result.skippedToSeq,
+        });
+        return;
+      }
+
+      const balls = await store.getBallsSince(matchId, sinceSeq, maxReplayBalls);
+      res.json({ balls, truncated: false, skippedToSeq: null });
     } catch (err) {
       console.error(`GET /api/matches/${matchId}/balls error:`, err);
       res.status(500).json({ error: "Failed to load balls" });
@@ -105,10 +149,38 @@ export function createTournamentRouter(
 ): Router {
   const router = Router();
 
-  // New endpoint: GET /api/tournament
-  router.get("/", async (_req, res) => {
+  // Endpoint: GET /api/tournament (optional ?id=<tournamentId> lookup)
+  router.get("/", async (req, res) => {
     onActivity?.();
+    const idParam = req.query.id;
+    const requestedId =
+      typeof idParam === "string" && idParam.trim().length > 0 ? idParam.trim() : null;
+
     try {
+      if (requestedId) {
+        const tournament = await store.getTournamentById(requestedId);
+        if (!tournament) {
+          res.status(404).json({ error: `Tournament not found: ${requestedId}` });
+          return;
+        }
+        const fixtures = await store.withTransaction((tx) =>
+          tx.getFixturesByTournament(requestedId),
+        );
+        const snapshot = await store.getTournamentSnapshot();
+        res.json({
+          season: {
+            ...tournament,
+            fixtures: fixtures.map((f) => ({
+              ...f,
+              teamA: toTeamSummary(getTeamById(f.teamAId)),
+              teamB: toTeamSummary(getTeamById(f.teamBId)),
+            })),
+          },
+          history: snapshot.history,
+        });
+        return;
+      }
+
       const snapshot = await store.getTournamentSnapshot();
       res.json({
         season: snapshot.activeSeason
