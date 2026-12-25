@@ -49,35 +49,54 @@ export interface PasswordStrengthInfo {
   score: 0 | 1 | 2 | 3 | 4;
   label: string;
   color: string;
+  suggestions: string[];
 }
 
 export function getPasswordStrengthInfo(password: string): PasswordStrengthInfo {
   if (!password) {
-    return { score: 0, label: "", color: "var(--border)" };
+    return { score: 0, label: "", color: "var(--border)", suggestions: [] };
   }
+
+  const suggestions: string[] = [];
+  if (password.length < MIN_PASSWORD_LENGTH) {
+    suggestions.push(`Use ${MIN_PASSWORD_LENGTH}+ characters`);
+  }
+  if (!/[A-Za-z]/.test(password)) {
+    suggestions.push("Add a letter");
+  }
+  if (!/\d/.test(password)) {
+    suggestions.push("Add a number");
+  }
+  if (!/[A-Z]/.test(password)) {
+    suggestions.push("Add an uppercase letter");
+  }
+  if (!/[^A-Za-z0-9]/.test(password)) {
+    suggestions.push("Add a symbol");
+  }
+
   if (
     password.length >= 12 &&
     /[A-Z]/.test(password) &&
     /\d/.test(password) &&
     /[^A-Za-z0-9]/.test(password)
   ) {
-    return { score: 4, label: "Strong", color: "#22c55e" };
+    return { score: 4, label: "Strong", color: "#22c55e", suggestions: [] };
   }
   if (
     password.length >= 10 &&
     /[A-Z]/.test(password) &&
     /\d/.test(password)
   ) {
-    return { score: 3, label: "Good", color: "#4ade80" };
+    return { score: 3, label: "Good", color: "#4ade80", suggestions };
   }
   if (
     password.length >= MIN_PASSWORD_LENGTH &&
     /[A-Za-z]/.test(password) &&
     /\d/.test(password)
   ) {
-    return { score: 2, label: "Fair", color: "#facc15" };
+    return { score: 2, label: "Fair", color: "#facc15", suggestions };
   }
-  return { score: 1, label: "Weak", color: "#ef4444" };
+  return { score: 1, label: "Weak", color: "#ef4444", suggestions };
 }
 
 /**

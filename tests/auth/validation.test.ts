@@ -17,12 +17,27 @@ describe("auth-validation guardrails", () => {
     expect(validatePasswordStrength("Cricket!2026").valid).toBe(true);
   });
 
-  it("scores password strength consistently for the live meter", () => {
+  it("scores password strength and returns dynamic improvement suggestions", () => {
     expect(getPasswordStrengthInfo("").score).toBe(0);
-    expect(getPasswordStrengthInfo("weak").score).toBe(1);
-    expect(getPasswordStrengthInfo("cricket1").score).toBe(2);
-    expect(getPasswordStrengthInfo("Cricket123").score).toBe(3);
-    expect(getPasswordStrengthInfo("Cricket!2026").score).toBe(4);
+    expect(getPasswordStrengthInfo("").suggestions).toEqual([]);
+
+    const weak = getPasswordStrengthInfo("weak");
+    expect(weak.score).toBe(1);
+    expect(weak.suggestions).toContain("Use 8+ characters");
+    expect(weak.suggestions).toContain("Add a number");
+    expect(weak.suggestions).toContain("Add an uppercase letter");
+
+    const fair = getPasswordStrengthInfo("cricket1");
+    expect(fair.score).toBe(2);
+    expect(fair.suggestions).toEqual(["Add an uppercase letter", "Add a symbol"]);
+
+    const good = getPasswordStrengthInfo("Cricket123");
+    expect(good.score).toBe(3);
+    expect(good.suggestions).toEqual(["Add a symbol"]);
+
+    const strong = getPasswordStrengthInfo("Cricket!2026");
+    expect(strong.score).toBe(4);
+    expect(strong.suggestions).toEqual([]);
   });
 
   it("prevents open redirects via sanitizeRedirect", () => {

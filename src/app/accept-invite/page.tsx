@@ -210,6 +210,12 @@ function AcceptInviteForm() {
               </div>
               <p className="muted" style={{ fontSize: "0.75rem", color: strength.color }}>
                 Strength: {strength.label}
+                {strength.suggestions.length > 0 && (
+                  <span style={{ color: "var(--muted)" }}>
+                    {" · "}
+                    {strength.suggestions.slice(0, 2).join(", ")}
+                  </span>
+                )}
               </p>
             </div>
           )}
