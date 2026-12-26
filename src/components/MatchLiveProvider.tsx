@@ -38,61 +38,16 @@ import type {
   QueueTeamSummary,
   UpcomingTournament,
 } from "@/components/TournamentQueueBar";
+import type { WsWatchStateMessage } from "@/server/modules/ws/hub";
 
 export type { FeedBall, ScorecardSnapshot, WsConnectionStatus };
+export type WatchStateCard = WsWatchStateMessage;
 
 export interface LiveHeaderState {
   title: string;
   statusLabel: string;
   isLiveBadge: boolean;
   scorecard: ScorecardSnapshot;
-}
-
-export interface InningsSummary {
-  innings: 1 | 2;
-  battingTeamId: string;
-  bowlingTeamId: string;
-  runs: number;
-  wickets: number;
-  legalBalls: number;
-  overs: string;
-  runRate: number;
-}
-
-export interface WatchStateCard {
-  reason: "match_ended_same_tournament" | "tournament_ended" | "expired";
-  watchedCycle: number;
-  currentCycle: number;
-  fixture?: {
-    id: string;
-    tournamentId: string;
-    round: "QF" | "SF" | "FINAL";
-    slot: number;
-    teamA: QueueTeamSummary;
-    teamB: QueueTeamSummary;
-    winnerTeamId: string | null;
-    resultSummary: string | null;
-    innings1: InningsSummary | null;
-    innings2: InningsSummary | null;
-    cycle: number | null;
-  };
-  tournament?: {
-    id: string;
-    seasonNumber: number;
-    seasonLabel: string;
-    status: "live" | "completed";
-    championTeamId: string | null;
-    championTeamName: string | null;
-  };
-  currentMatch?: {
-    cycle: number;
-    tournamentId: string | null;
-    fixtureId: string | null;
-    teamA: QueueTeamSummary;
-    teamB: QueueTeamSummary;
-    status: string;
-    lastSeq: number;
-  };
 }
 
 export interface MatchSummary {
@@ -103,11 +58,7 @@ export interface MatchSummary {
   currentInnings: 1 | 2;
   lastSeq: number;
   oversPerInnings?: number;
-  toss?: {
-    winnerTeamId?: string;
-    winnerTeamName?: string;
-    decision?: string;
-  } | null;
+  toss?: { winnerTeamId?: string; winnerTeamName?: string; decision?: string } | null;
   teamA: QueueTeamSummary;
   teamB: QueueTeamSummary;
   scorecard: ScorecardSnapshot;
@@ -137,11 +88,7 @@ export interface SnapshotResult {
   upcoming: UpcomingTournament[];
 }
 
-export interface MatchLiveEvent {
-  type: string;
-  [key: string]: unknown;
-}
-
+export type MatchLiveEvent = { type: string; [key: string]: unknown };
 export type MatchLiveEventListener = (event: MatchLiveEvent) => void;
 
 const INITIAL_REPLAY: ReplayPlayerState = {
@@ -170,16 +117,57 @@ function normalizeRestBall(raw: Record<string, unknown>): FeedBall {
     totalRuns: Number(raw.totalRuns ?? 0),
     isWicket: Boolean(raw.isWicket),
     dismissalType: raw.dismissalType ? String(raw.dismissalType) : null,
-    batter: batter ?? {
-      id: String(raw.batterId ?? ""),
-      name: String(raw.batterName ?? "Batter"),
-    },
-    bowler: bowler ?? {
-      id: String(raw.bowlerId ?? ""),
-      name: String(raw.bowlerName ?? "Bowler"),
-    },
+    batter: batter ?? { id: String(raw.batterId ?? ""), name: String(raw.batterName ?? "Batter") },
+    bowler: bowler ?? { id: String(raw.bowlerId ?? ""), name: String(raw.bowlerName ?? "Bowler") },
     commentary: raw.commentary ? String(raw.commentary) : null,
     commentarySrc: (raw.commentarySrc as "llm" | "fallback" | null) ?? null,
+  };
+}
+
+function buildResetMatch(
+  prev: MatchSummary | null,
+  msg: MatchLiveEvent,
+  matchId: string,
+  cycle: number,
+  tournamentId: string | null,
+  fixtureId: string | null,
+  lastSeq: number,
+): MatchSummary | null {
+  const teamA = msg.teamA as QueueTeamSummary | undefined;
+  const teamB = msg.teamB as QueueTeamSummary | undefined;
+  if (!teamA || !teamB) return null;
+  const round = (msg.round as "QF" | "SF" | "FINAL" | null) ?? null;
+  const slot = typeof msg.slot === "number" ? msg.slot : null;
+  const seasonNum =
+    typeof msg.seasonNumber === "number"
+      ? msg.seasonNumber
+      : (prev?.tournament?.seasonNumber ?? 0);
+  const label = round === "FINAL" ? "Final" : round && slot ? `${round}${slot}` : null;
+  return {
+    id: matchId,
+    title: label ? `${teamA.shortName} vs ${teamB.shortName} — ${label}` : `${teamA.shortName} vs ${teamB.shortName}`,
+    status: "live",
+    cycle,
+    currentInnings: 1,
+    lastSeq,
+    oversPerInnings: prev?.oversPerInnings,
+    toss: (msg.toss as MatchSummary["toss"]) ?? null,
+    teamA,
+    teamB,
+    scorecard: EMPTY_SCORECARD,
+    tournament: tournamentId
+      ? {
+          id: tournamentId,
+          seasonNumber: seasonNum,
+          seasonLabel:
+            typeof msg.seasonNumber === "number"
+              ? `Season ${msg.seasonNumber}`
+              : (prev?.tournament?.seasonLabel ?? ""),
+          round,
+          slot,
+          fixtureId,
+        }
+      : null,
   };
 }
 
@@ -215,15 +203,9 @@ export interface MatchLiveContextValue {
 
 const MatchLiveContext = createContext<MatchLiveContextValue | null>(null);
 
-export function MatchLiveProvider({
-  matchId = "demo",
-  children,
-}: {
-  matchId?: string;
-  children: ReactNode;
-}) {
+export function MatchLiveProvider({ matchId = "demo", children }: { matchId?: string; children: ReactNode }) {
   const [prefs, setPrefs] = useState<WatchPrefs>(() => createDefaultWatchPrefs());
-  const prefsRef = useRef<WatchPrefs>(prefs);
+  const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
 
   const [season, setSeason] = useState<QueueSeason | null>(null);
@@ -241,14 +223,11 @@ export function MatchLiveProvider({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [wsStatus, setWsStatus] = useState<WsConnectionStatus>("connecting");
-
   const [balls, setBalls] = useState<FeedBall[]>([]);
   const [watchState, setWatchState] = useState<WatchStateCard | null>(null);
   const [frozenBanner, setFrozenBanner] = useState<string | null>(null);
   const [frozenHeader, setFrozenHeader] = useState<LiveHeaderState | null>(null);
-  const [replayTruncatedNotice, setReplayTruncatedNotice] = useState<string | null>(
-    null,
-  );
+  const [replayTruncatedNotice, setReplayTruncatedNotice] = useState<string | null>(null);
   const [replay, setReplay] = useState<ReplayPlayerState>(INITIAL_REPLAY);
   const replayRef = useRef<ReplayPlayerState>(INITIAL_REPLAY);
 
@@ -267,11 +246,27 @@ export function MatchLiveProvider({
     setReplay(next);
   }, []);
 
+  const setLiveMatchSync = useCallback((next: MatchSummary) => {
+    liveMatchRef.current = next;
+    setLiveMatch(next);
+  }, []);
+
   const commitPrefs = useCallback((next: WatchPrefs) => {
     prefsRef.current = next;
     setPrefs(next);
     saveWatchPrefs(next);
   }, []);
+
+  const anchorToLive = useCallback((match: MatchSummary) => {
+    commitPrefs(
+      watchSingleMatch(prefsRef.current, {
+        tournamentId: match.tournament?.id ?? null,
+        cycle: match.cycle,
+        fixtureId: match.tournament?.fixtureId ?? null,
+        lastSeq: match.lastSeq,
+      }),
+    );
+  }, [commitPrefs]);
 
   const clearReconnectTimer = useCallback(() => {
     if (reconnectTimerRef.current) {
@@ -287,20 +282,16 @@ export function MatchLiveProvider({
     }
   }, []);
 
-  const resetReplayState = useCallback(() => {
+  const clearViewState = useCallback(() => {
     replayReqGenRef.current += 1;
     stopReplayTimer();
     setReplayState(INITIAL_REPLAY);
-  }, [setReplayState, stopReplayTimer]);
-
-  const clearViewState = useCallback(() => {
-    resetReplayState();
     setWatchState(null);
     setFrozenBanner(null);
     setFrozenHeader(null);
     setReplayTruncatedNotice(null);
     setBalls([]);
-  }, [resetReplayState]);
+  }, [setReplayState, stopReplayTimer]);
 
   const closeCurrentSocket = useCallback(() => {
     socketGenRef.current += 1;
@@ -308,51 +299,33 @@ export function MatchLiveProvider({
     wsRef.current = null;
     if (!ws) return;
     // Detach handlers before closing so intentional swaps never trigger reconnect backoff
-    ws.onopen = null;
-    ws.onmessage = null;
-    ws.onclose = null;
-    ws.onerror = null;
-    if (
-      ws.readyState === WebSocket.OPEN ||
-      ws.readyState === WebSocket.CONNECTING
-    ) {
+    ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+    if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
       ws.close();
     }
   }, []);
 
   const fetchSnapshot = useCallback(async (): Promise<SnapshotResult> => {
     try {
-      const [mResult, tResult] = await Promise.allSettled([
-        fetch("/api/matches"),
-        fetch("/api/tournament"),
-      ]);
-
-      let resolvedMatch: MatchSummary | null = null;
-      if (mResult.status !== "fulfilled" || !mResult.value.ok) {
+      const [mRes, tRes] = await Promise.allSettled([fetch("/api/matches"), fetch("/api/tournament")]);
+      if (mRes.status !== "fulfilled" || !mRes.value.ok) {
         throw new Error("Failed to load live match snapshot");
       }
 
-      const mData = (await mResult.value.json()) as { matches: MatchSummary[] };
-      const fetchedMatch =
-        mData.matches.find((m) => m.id === matchId) ?? mData.matches[0] ?? null;
-      if (fetchedMatch) {
-        const prev = liveMatchRef.current;
-        const isStale = isStaleMatchSnapshot(prev, fetchedMatch);
-        resolvedMatch = isStale ? prev : fetchedMatch;
-        if (!isStale && mountedRef.current) {
-          liveMatchRef.current = fetchedMatch;
-          setLiveMatch(fetchedMatch);
-        }
+      const mData = (await mRes.value.json()) as { matches: MatchSummary[] };
+      const fetched = mData.matches.find((m) => m.id === matchId) ?? mData.matches[0] ?? null;
+      let resolvedMatch: MatchSummary | null = null;
+      if (fetched) {
+        const isStale = isStaleMatchSnapshot(liveMatchRef.current, fetched);
+        resolvedMatch = isStale ? liveMatchRef.current : fetched;
+        if (!isStale && mountedRef.current) setLiveMatchSync(fetched);
       }
 
       let nextSeason = seasonRef.current;
       let nextUpcoming = upcomingRef.current;
-      if (tResult.status === "fulfilled" && tResult.value.ok) {
+      if (tRes.status === "fulfilled" && tRes.value.ok) {
         try {
-          const tData = (await tResult.value.json()) as {
-            season: QueueSeason | null;
-            upcoming?: UpcomingTournament[];
-          };
+          const tData = (await tRes.value.json()) as { season: QueueSeason | null; upcoming?: UpcomingTournament[] };
           nextSeason = tData.season;
           nextUpcoming = tData.upcoming ?? [];
           if (mountedRef.current) {
@@ -366,25 +339,15 @@ export function MatchLiveProvider({
         }
       }
 
-      if (mountedRef.current) {
-        setError(null);
-      }
+      if (mountedRef.current) setError(null);
       return { match: resolvedMatch, season: nextSeason, upcoming: nextUpcoming };
     } catch {
-      if (mountedRef.current) {
-        setError("Could not load match feed. Please try again.");
-      }
-      return {
-        match: null,
-        season: seasonRef.current,
-        upcoming: upcomingRef.current,
-      };
+      if (mountedRef.current) setError("Could not load match feed. Please try again.");
+      return { match: null, season: seasonRef.current, upcoming: upcomingRef.current };
     } finally {
-      if (mountedRef.current) {
-        setLoading(false);
-      }
+      if (mountedRef.current) setLoading(false);
     }
-  }, [matchId]);
+  }, [matchId, setLiveMatchSync]);
 
   const subscribeEvents = useCallback((listener: MatchLiveEventListener) => {
     listenersRef.current.add(listener);
@@ -393,21 +356,8 @@ export function MatchLiveProvider({
     };
   }, []);
 
-  const notifyListeners = useCallback((event: MatchLiveEvent) => {
-    for (const listener of listenersRef.current) {
-      try {
-        listener(event);
-      } catch (err) {
-        console.error("MatchLive subscriber error:", err);
-      }
-    }
-  }, []);
-
   const connectSocket = useCallback(
-    (
-      connectPrefs: WatchPrefs,
-      opts?: { isReconnect?: boolean; preserveOffline?: boolean },
-    ) => {
+    (connectPrefs: WatchPrefs, opts?: { isReconnect?: boolean; preserveOffline?: boolean }) => {
       if (typeof window === "undefined") return;
       clearReconnectTimer();
       closeCurrentSocket();
@@ -418,16 +368,12 @@ export function MatchLiveProvider({
 
       if (opts?.isReconnect) {
         isReconnectRef.current = true;
-        if (!opts.preserveOffline) {
-          setWsStatus("reconnecting");
-        }
+        if (!opts.preserveOffline) setWsStatus("reconnecting");
       } else {
         setWsStatus("connecting");
       }
 
-      const ws = new WebSocket(
-        `${proto}//${window.location.host}/ws?${params.toString()}`,
-      );
+      const ws = new WebSocket(`${proto}//${window.location.host}/ws?${params.toString()}`);
       wsRef.current = ws;
 
       ws.onopen = () => {
@@ -436,271 +382,139 @@ export function MatchLiveProvider({
         reconnectAttemptRef.current = 0;
         isReconnectRef.current = false;
         setWsStatus("open");
-        if (wasReconnect) {
-          void fetchSnapshot();
-        }
+        if (wasReconnect) void fetchSnapshot();
       };
 
       ws.onmessage = (event) => {
         if (!mountedRef.current || gen !== socketGenRef.current) return;
+        let msg: MatchLiveEvent;
         try {
-          const msg = JSON.parse(String(event.data)) as MatchLiveEvent;
-          const type = String(msg.type);
+          msg = JSON.parse(String(event.data)) as MatchLiveEvent;
+        } catch {
+          return;
+        }
 
-          if (type === "connected") {
-            if (prefsRef.current.watchedCycle === null) {
-              const current = liveMatchRef.current;
-              if (current) {
-                const anchored = watchSingleMatch(prefsRef.current, {
-                  tournamentId: current.tournament?.id ?? null,
-                  cycle: current.cycle,
-                  fixtureId: current.tournament?.fixtureId ?? null,
-                  lastSeq: current.lastSeq,
-                });
-                commitPrefs(anchored);
-              } else {
-                void fetchSnapshot().then(({ match }) => {
-                  if (
-                    !mountedRef.current ||
-                    gen !== socketGenRef.current ||
-                    !match ||
-                    prefsRef.current.watchedCycle !== null
-                  ) {
-                    return;
-                  }
-                  const anchored = watchSingleMatch(prefsRef.current, {
-                    tournamentId: match.tournament?.id ?? null,
-                    cycle: match.cycle,
-                    fixtureId: match.tournament?.fixtureId ?? null,
-                    lastSeq: match.lastSeq,
-                  });
-                  commitPrefs(anchored);
-                });
-              }
-            }
-          } else if (type === "ball") {
-            const ball = msg as unknown as FeedBall;
+        const live = liveMatchRef.current;
+        const p = prefsRef.current;
+        const type = String(msg.type);
 
-            // Keep LiveNowBanner pinned to live match even while replaying an ended match
-            if (
-              ball.scorecard &&
-              liveMatchRef.current &&
-              ball.cycle === liveMatchRef.current.cycle
-            ) {
-              const updatedLive: MatchSummary = {
-                ...liveMatchRef.current,
-                status: "live",
-                currentInnings: ball.innings,
-                lastSeq: Math.max(liveMatchRef.current.lastSeq, ball.seq),
-                scorecard: ball.scorecard,
-              };
-              liveMatchRef.current = updatedLive;
-              setLiveMatch(updatedLive);
-            }
-
-            const p = prefsRef.current;
-            const matchesWatched =
-              p.watchedCycle === null || ball.cycle === p.watchedCycle;
-            if (matchesWatched && !replayRef.current.active) {
-              const nextPrefs = recordBallProgress(p, {
-                cycle: ball.cycle,
-                seq: ball.seq,
-              });
-              if (nextPrefs !== p) {
-                commitPrefs(nextPrefs);
-              }
-              setBalls((prev) => {
-                if (prev.some((b) => b.seq === ball.seq)) return prev;
-                return [ball, ...prev].slice(0, 80);
-              });
-            }
-          } else if (type === "commentary") {
-            const seq = Number(msg.seq);
-            const cycle =
-              typeof msg.cycle === "number" ? Number(msg.cycle) : null;
-            const commentary = String(msg.commentary);
-            const source = String(msg.source) as "llm" | "fallback";
-            setBalls((prev) =>
-              prev.map((b) =>
-                b.seq === seq && (cycle === null || b.cycle === cycle)
-                  ? { ...b, commentary, commentarySrc: source }
-                  : b,
-              ),
-            );
-          } else if (type === "innings_end") {
-            const evtCycle = Number(msg.cycle);
-            if (
-              liveMatchRef.current &&
-              evtCycle === liveMatchRef.current.cycle
-            ) {
-              const updatedLive: MatchSummary = {
-                ...liveMatchRef.current,
-                status: "innings_break",
-              };
-              liveMatchRef.current = updatedLive;
-              setLiveMatch(updatedLive);
-            }
-          } else if (type === "new_innings") {
-            const evtCycle = Number(msg.cycle);
-            if (
-              liveMatchRef.current &&
-              evtCycle === liveMatchRef.current.cycle
-            ) {
-              const updatedLive: MatchSummary = {
-                ...liveMatchRef.current,
-                status: "live",
-                currentInnings: 2,
-                scorecard: {
-                  ...EMPTY_SCORECARD,
-                  target: typeof msg.target === "number" ? msg.target : null,
-                },
-              };
-              liveMatchRef.current = updatedLive;
-              setLiveMatch(updatedLive);
-            }
-          } else if (type === "watch_state") {
-            const state = msg as unknown as WatchStateCard;
-            setWatchState(state);
-            setFrozenBanner(null);
-            setFrozenHeader(null);
-          } else if (type === "match_end") {
-            const evtCycle = Number(msg.cycle);
-            const isFinal = Boolean(msg.isFinal);
-            const resultSummary = String(msg.resultSummary ?? "Match complete");
-            const currentLive = liveMatchRef.current;
-
-            if (currentLive && evtCycle === currentLive.cycle) {
-              const updatedLive: MatchSummary = {
-                ...currentLive,
-                status: "completed",
-              };
-              liveMatchRef.current = updatedLive;
-              setLiveMatch(updatedLive);
-            }
-
-            const p = prefsRef.current;
-            if (evtCycle === p.watchedCycle && (p.mode === "watch" || isFinal)) {
-              setFrozenBanner(
-                isFinal
-                  ? `Tournament complete · ${resultSummary}`
-                  : `Match finished · ${resultSummary}`,
-              );
-              setFrozenHeader({
-                title: currentLive?.title ?? `Match: ${matchId}`,
-                statusLabel: isFinal ? "Season Ended" : "Finished",
-                isLiveBadge: false,
-                scorecard: currentLive?.scorecard ?? EMPTY_SCORECARD,
-              });
-            }
-            void fetchSnapshot();
-          } else if (type === "match_reset") {
-            const nextCycle = Number(msg.cycle);
-            const nextFixtureId = msg.fixtureId ? String(msg.fixtureId) : null;
-            // Read tournamentId directly from server; only fall back if field is absent (never synthesize)
-            const nextTournamentId =
-              typeof msg.tournamentId === "string" && msg.tournamentId.length > 0
-                ? msg.tournamentId
-                : msg.tournamentId === null
-                  ? null
-                  : (liveMatchRef.current?.tournament?.id ?? null);
-
-            const decision = advanceOnMatchReset(prefsRef.current, {
-              tournamentId: nextTournamentId,
-              fixtureId: nextFixtureId,
-              cycle: nextCycle,
-              lastSeq: prefsRef.current.lastSeq,
+        if (type === "connected" && p.watchedCycle === null) {
+          if (live) {
+            anchorToLive(live);
+          } else {
+            void fetchSnapshot().then(({ match }) => {
+              if (!mountedRef.current || gen !== socketGenRef.current || !match) return;
+              if (prefsRef.current.watchedCycle === null) anchorToLive(match);
             });
-            commitPrefs(decision.prefs);
+          }
+        } else if (type === "ball") {
+          const ball = msg as unknown as FeedBall;
+          if (ball.scorecard && live && ball.cycle === live.cycle) {
+            setLiveMatchSync({
+              ...live,
+              status: "live",
+              currentInnings: ball.innings,
+              lastSeq: Math.max(live.lastSeq, ball.seq),
+              scorecard: ball.scorecard,
+            });
+          }
+          if ((p.watchedCycle === null || ball.cycle === p.watchedCycle) && !replayRef.current.active) {
+            const nextPrefs = recordBallProgress(p, { cycle: ball.cycle, seq: ball.seq });
+            if (nextPrefs !== p) commitPrefs(nextPrefs);
+            setBalls((prev) => (prev.some((b) => b.seq === ball.seq) ? prev : [ball, ...prev].slice(0, 80)));
+          }
+        } else if (type === "commentary") {
+          const seq = Number(msg.seq);
+          const cycle = typeof msg.cycle === "number" ? Number(msg.cycle) : null;
+          setBalls((prev) =>
+            prev.map((b) =>
+              b.seq === seq && (cycle === null || b.cycle === cycle)
+                ? { ...b, commentary: String(msg.commentary), commentarySrc: String(msg.source) as "llm" | "fallback" }
+                : b,
+            ),
+          );
+        } else if (type === "innings_end" && live && Number(msg.cycle) === live.cycle) {
+          setLiveMatchSync({ ...live, status: "innings_break" });
+        } else if (type === "new_innings" && live && Number(msg.cycle) === live.cycle) {
+          setLiveMatchSync({
+            ...live,
+            status: "live",
+            currentInnings: 2,
+            scorecard: { ...EMPTY_SCORECARD, target: typeof msg.target === "number" ? msg.target : null },
+          });
+        } else if (type === "watch_state") {
+          setWatchState(msg as unknown as WatchStateCard);
+          setFrozenBanner(null);
+          setFrozenHeader(null);
+        } else if (type === "match_end") {
+          const evtCycle = Number(msg.cycle);
+          const isFinal = Boolean(msg.isFinal);
+          const summary = String(msg.resultSummary ?? "Match complete");
+          if (live && evtCycle === live.cycle) setLiveMatchSync({ ...live, status: "completed" });
+          if (evtCycle === p.watchedCycle && (p.mode === "watch" || isFinal)) {
+            setFrozenBanner(isFinal ? `Tournament complete · ${summary}` : `Match finished · ${summary}`);
+            setFrozenHeader({
+              title: live?.title ?? `Match: ${matchId}`,
+              statusLabel: isFinal ? "Season Ended" : "Finished",
+              isLiveBadge: false,
+              scorecard: live?.scorecard ?? EMPTY_SCORECARD,
+            });
+          }
+          void fetchSnapshot();
+        } else if (type === "match_reset") {
+          const nextCycle = Number(msg.cycle);
+          const nextFixtureId = msg.fixtureId ? String(msg.fixtureId) : null;
+          // Read tournamentId directly from server; only fall back if field is absent
+          const nextTournamentId =
+            typeof msg.tournamentId === "string" && msg.tournamentId.length > 0
+              ? msg.tournamentId
+              : msg.tournamentId === null
+                ? null
+                : (live?.tournament?.id ?? null);
+          const decision = advanceOnMatchReset(p, {
+            tournamentId: nextTournamentId,
+            fixtureId: nextFixtureId,
+            cycle: nextCycle,
+            lastSeq: p.lastSeq,
+          });
+          commitPrefs(decision.prefs);
 
+          if (decision.switched) {
+            clearViewState();
+            const nextLive = buildResetMatch(live, msg, matchId, nextCycle, nextTournamentId, nextFixtureId, decision.prefs.lastSeq);
+            if (nextLive) setLiveMatchSync(nextLive);
+          } else if (decision.prefs.watchedCycle !== null) {
             const teamA = msg.teamA as QueueTeamSummary | undefined;
             const teamB = msg.teamB as QueueTeamSummary | undefined;
-
-            if (decision.switched) {
-              clearViewState();
-              if (teamA && teamB) {
-                const label =
-                  msg.round === "FINAL"
-                    ? "Final"
-                    : msg.round && msg.slot
-                      ? `${String(msg.round)}${String(msg.slot)}`
-                      : null;
-                const title = label
-                  ? `${teamA.shortName} vs ${teamB.shortName} — ${label}`
-                  : `${teamA.shortName} vs ${teamB.shortName}`;
-                const nextLive: MatchSummary = {
-                  id: matchId,
-                  title,
-                  status: "live",
-                  cycle: nextCycle,
-                  currentInnings: 1,
-                  lastSeq: prefsRef.current.lastSeq,
-                  oversPerInnings: liveMatchRef.current?.oversPerInnings,
-                  toss: (msg.toss as MatchSummary["toss"]) ?? null,
-                  teamA,
-                  teamB,
-                  scorecard: EMPTY_SCORECARD,
-                  tournament: nextTournamentId
-                    ? {
-                        id: nextTournamentId,
-                        seasonNumber:
-                          typeof msg.seasonNumber === "number"
-                            ? msg.seasonNumber
-                            : (liveMatchRef.current?.tournament?.seasonNumber ?? 0),
-                        seasonLabel:
-                          typeof msg.seasonNumber === "number"
-                            ? `Season ${msg.seasonNumber}`
-                            : (liveMatchRef.current?.tournament?.seasonLabel ?? ""),
-                        round:
-                          (msg.round as "QF" | "SF" | "FINAL" | null) ?? null,
-                        slot: typeof msg.slot === "number" ? msg.slot : null,
-                        fixtureId: nextFixtureId,
-                      }
-                    : null,
-                };
-                liveMatchRef.current = nextLive;
-                setLiveMatch(nextLive);
-              }
-            } else if (prefsRef.current.watchedCycle !== null) {
-              if (decision.seasonEnded) {
-                setFrozenBanner(
-                  "Your followed tournament has ended. Tap Watch Live to join the new season.",
-                );
-              } else if (teamA && teamB) {
-                setFrozenBanner(
-                  `Live now: ${teamA.shortName} vs ${teamB.shortName} — staying on your current match.`,
-                );
-              }
-              setFrozenHeader((prev) =>
-                prev ??
-                (liveMatchRef.current
-                  ? {
-                      title: liveMatchRef.current.title,
-                      statusLabel: decision.seasonEnded
-                        ? "Season Ended"
-                        : "Finished",
-                      isLiveBadge: false,
-                      scorecard: liveMatchRef.current.scorecard,
-                    }
-                  : null),
-              );
+            if (decision.seasonEnded) {
+              setFrozenBanner("Your followed tournament has ended. Tap Watch Live to join the new season.");
+            } else if (teamA && teamB) {
+              setFrozenBanner(`Live now: ${teamA.shortName} vs ${teamB.shortName} — staying on your current match.`);
             }
-            void fetchSnapshot();
-          } else if (type === "replay_truncated") {
-            const skippedToSeq = Number(msg.skippedToSeq);
-            if (Number.isFinite(skippedToSeq) && skippedToSeq >= 0) {
-              const p = prefsRef.current;
-              if (skippedToSeq > p.lastSeq) {
-                commitPrefs({ ...p, lastSeq: skippedToSeq });
-              }
-              setReplayTruncatedNotice(
-                `Older deliveries were skipped (resumed from #${skippedToSeq}) to keep the feed responsive.`,
-              );
+            if (live) {
+              setFrozenHeader((prev) => prev ?? {
+                title: live.title,
+                statusLabel: decision.seasonEnded ? "Season Ended" : "Finished",
+                isLiveBadge: false,
+                scorecard: live.scorecard,
+              });
             }
           }
+          void fetchSnapshot();
+        } else if (type === "replay_truncated") {
+          const skippedToSeq = Number(msg.skippedToSeq);
+          if (Number.isFinite(skippedToSeq) && skippedToSeq >= 0) {
+            if (skippedToSeq > p.lastSeq) commitPrefs({ ...p, lastSeq: skippedToSeq });
+            setReplayTruncatedNotice(`Older deliveries were skipped (resumed from #${skippedToSeq}) to keep the feed responsive.`);
+          }
+        }
 
-          notifyListeners(msg);
-        } catch {
-          // Ignore malformed WS payloads
+        for (const listener of listenersRef.current) {
+          try {
+            listener(msg);
+          } catch (err) {
+            console.error("MatchLive subscriber error:", err);
+          }
         }
       };
 
@@ -711,41 +525,24 @@ export function MatchLiveProvider({
         const attempt = reconnectAttemptRef.current;
         reconnectAttemptRef.current = attempt + 1;
         setWsStatus(attempt === 0 ? "reconnecting" : "offline");
-
-        const delayMs = computeReconnectDelayMs(attempt);
         reconnectTimerRef.current = setTimeout(() => {
           if (!mountedRef.current || gen !== socketGenRef.current) return;
-          connectSocket(prefsRef.current, {
-            isReconnect: true,
-            preserveOffline: attempt >= 1,
-          });
-        }, delayMs);
+          connectSocket(prefsRef.current, { isReconnect: true, preserveOffline: attempt >= 1 });
+        }, computeReconnectDelayMs(attempt));
       };
     },
-    [
-      clearReconnectTimer,
-      clearViewState,
-      closeCurrentSocket,
-      commitPrefs,
-      fetchSnapshot,
-      matchId,
-      notifyListeners,
-    ],
+    [anchorToLive, clearReconnectTimer, clearViewState, closeCurrentSocket, commitPrefs, fetchSnapshot, matchId, setLiveMatchSync],
   );
 
   const retryConnection = useCallback(() => {
     const state = wsRef.current?.readyState;
-    if (state === WebSocket.CONNECTING || state === WebSocket.OPEN) {
-      return;
-    }
+    if (state === WebSocket.CONNECTING || state === WebSocket.OPEN) return;
     clearReconnectTimer();
     reconnectAttemptRef.current = 0;
     connectSocket(prefsRef.current, { isReconnect: true });
   }, [clearReconnectTimer, connectSocket]);
 
-  const dismissReplayTruncated = useCallback(() => {
-    setReplayTruncatedNotice(null);
-  }, []);
+  const dismissReplayTruncated = useCallback(() => setReplayTruncatedNotice(null), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -755,183 +552,112 @@ export function MatchLiveProvider({
     setPrefs(saved);
 
     void fetchSnapshot().then(() => {
-      if (cancelled || !mountedRef.current) return;
-      connectSocket(saved);
+      if (!cancelled && mountedRef.current) connectSocket(saved);
     });
 
     const recoverIfClosed = () => {
       if (cancelled || !mountedRef.current) return;
-      if (typeof navigator !== "undefined" && navigator.onLine === false) {
-        return;
-      }
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       const ws = wsRef.current;
-      if (
-        !ws ||
-        ws.readyState === WebSocket.CLOSED ||
-        ws.readyState === WebSocket.CLOSING
-      ) {
+      if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
         clearReconnectTimer();
         reconnectAttemptRef.current = 0;
         connectSocket(prefsRef.current, { isReconnect: true });
       }
     };
-
-    const handleOnline = () => recoverIfClosed();
-    const handleVisibility = () => {
-      if (document.visibilityState === "visible") {
-        recoverIfClosed();
-      }
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") recoverIfClosed();
     };
-
-    window.addEventListener("online", handleOnline);
-    document.addEventListener("visibilitychange", handleVisibility);
+    window.addEventListener("online", recoverIfClosed);
+    document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       cancelled = true;
       mountedRef.current = false;
-      window.removeEventListener("online", handleOnline);
-      document.removeEventListener("visibilitychange", handleVisibility);
+      window.removeEventListener("online", recoverIfClosed);
+      document.removeEventListener("visibilitychange", onVisibility);
       clearReconnectTimer();
       stopReplayTimer();
       closeCurrentSocket();
     };
-  }, [
-    clearReconnectTimer,
-    closeCurrentSocket,
-    connectSocket,
-    fetchSnapshot,
-    stopReplayTimer,
-  ]);
+  }, [clearReconnectTimer, closeCurrentSocket, connectSocket, fetchSnapshot, stopReplayTimer]);
 
   // StrictMode-safe 1 ball/s paced replay ticker (reads replayRef; sibling state updates)
   useEffect(() => {
     stopReplayTimer();
     if (!replay.active || !replay.playing) return;
-
     replayTimerRef.current = setInterval(() => {
       if (!mountedRef.current) return;
       const current = replayRef.current;
-      if (!current.active || !current.playing) {
+      if (!current.active || !current.playing || current.index >= current.queue.length) {
         stopReplayTimer();
-        return;
-      }
-      if (current.index >= current.queue.length) {
-        stopReplayTimer();
-        setReplayState({ ...current, playing: false });
+        if (current.active && current.playing) setReplayState({ ...current, playing: false });
         return;
       }
       const nextBall = current.queue[current.index];
       const nextIdx = current.index + 1;
       const stillPlaying = nextIdx < current.queue.length;
-      setBalls((existing) =>
-        existing.some((b) => b.seq === nextBall.seq)
-          ? existing
-          : [nextBall, ...existing].slice(0, 120),
-      );
-      setReplayState({
-        ...current,
-        index: nextIdx,
-        playing: stillPlaying,
-      });
-      if (!stillPlaying) {
-        stopReplayTimer();
-      }
+      setBalls((existing) => (existing.some((b) => b.seq === nextBall.seq) ? existing : [nextBall, ...existing].slice(0, 120)));
+      setReplayState({ ...current, index: nextIdx, playing: stillPlaying });
+      if (!stillPlaying) stopReplayTimer();
     }, 1000);
-
     return () => stopReplayTimer();
   }, [replay.active, replay.playing, setReplayState, stopReplayTimer]);
 
-  const watchLive = useCallback(async () => {
-    const snap = await fetchSnapshot();
-    const latest = snap.match;
-    if (!latest || !mountedRef.current) return;
+  const switchToLive = useCallback(
+    async (followSeason: boolean) => {
+      const snap = await fetchSnapshot();
+      const latest = snap.match;
+      if (!latest || !mountedRef.current) return;
+      if (followSeason && latest.tournament && (!snap.season || snap.season.id !== latest.tournament.id)) {
+        setError("Could not load the new season bracket yet. Please try again.");
+        return;
+      }
+      clearViewState();
+      const base = watchSingleMatch(prefsRef.current, {
+        tournamentId: latest.tournament?.id ?? null,
+        cycle: latest.cycle,
+        fixtureId: latest.tournament?.fixtureId ?? null,
+        lastSeq: latest.lastSeq,
+      });
+      const next =
+        followSeason && latest.tournament && snap.season
+          ? toggleFollowTournament(base, latest.tournament.id, snap.season.fixtures)
+          : base;
+      commitPrefs(next);
+      connectSocket(next);
+    },
+    [clearViewState, commitPrefs, connectSocket, fetchSnapshot],
+  );
 
-    clearViewState();
-
-    const next = watchSingleMatch(prefsRef.current, {
-      tournamentId: latest.tournament?.id ?? null,
-      cycle: latest.cycle,
-      fixtureId: latest.tournament?.fixtureId ?? null,
-      lastSeq: latest.lastSeq,
-    });
-    commitPrefs(next);
-    connectSocket(next);
-  }, [clearViewState, commitPrefs, connectSocket, fetchSnapshot]);
-
-  const followNewSeason = useCallback(async () => {
-    const snap = await fetchSnapshot();
-    const latest = snap.match;
-    const latestSeason = snap.season;
-    if (!latest || !mountedRef.current) return;
-
-    if (
-      latest.tournament &&
-      (!latestSeason || latestSeason.id !== latest.tournament.id)
-    ) {
-      setError("Could not load the new season bracket yet. Please try again.");
-      return;
-    }
-
-    clearViewState();
-
-    const base = watchSingleMatch(prefsRef.current, {
-      tournamentId: latest.tournament?.id ?? null,
-      cycle: latest.cycle,
-      fixtureId: latest.tournament?.fixtureId ?? null,
-      lastSeq: latest.lastSeq,
-    });
-    // Use freshly fetched season fixtures (avoids stale closure over previous season state)
-    const next =
-      latest.tournament && latestSeason
-        ? toggleFollowTournament(base, latest.tournament.id, latestSeason.fixtures)
-        : base;
-    commitPrefs(next);
-    connectSocket(next);
-  }, [clearViewState, commitPrefs, connectSocket, fetchSnapshot]);
+  const watchLive = useCallback(() => switchToLive(false), [switchToLive]);
+  const followNewSeason = useCallback(() => switchToLive(true), [switchToLive]);
 
   const toggleFollowSeason = useCallback(() => {
-    const activeSeason = seasonRef.current;
-    if (!activeSeason) return;
-    const next = toggleFollowTournament(
-      prefsRef.current,
-      activeSeason.id,
-      activeSeason.fixtures,
-    );
-    commitPrefs(next);
+    const active = seasonRef.current;
+    if (active) commitPrefs(toggleFollowTournament(prefsRef.current, active.id, active.fixtures));
   }, [commitPrefs]);
 
   const toggleFixtureQueue = useCallback(
     (fixtureId: string) => {
-      const activeSeason = seasonRef.current;
-      if (!activeSeason) return;
-      const next = toggleFixtureInQueue(
-        prefsRef.current,
-        activeSeason.id,
-        fixtureId,
-      );
-      const isNowQueued = next.queuedFixtureIds.includes(fixtureId);
+      const active = seasonRef.current;
+      if (!active) return;
+      const next = toggleFixtureInQueue(prefsRef.current, active.id, fixtureId);
       const live = liveMatchRef.current;
-      const fixture = activeSeason.fixtures.find((f) => f.id === fixtureId);
-
+      const fixture = active.fixtures.find((f) => f.id === fixtureId);
       if (
-        isNowQueued &&
+        next.queuedFixtureIds.includes(fixtureId) &&
         fixture?.status === "live" &&
         live &&
         live.tournament?.fixtureId === fixtureId &&
         next.watchedCycle !== live.cycle
       ) {
-        const switchedPrefs: WatchPrefs = {
-          ...next,
-          watchedCycle: live.cycle,
-          watchedFixtureId: fixtureId,
-          lastSeq: live.lastSeq,
-        };
+        const switched: WatchPrefs = { ...next, watchedCycle: live.cycle, watchedFixtureId: fixtureId, lastSeq: live.lastSeq };
         clearViewState();
-        commitPrefs(switchedPrefs);
-        connectSocket(switchedPrefs);
+        commitPrefs(switched);
+        connectSocket(switched);
         return;
       }
-
       commitPrefs(next);
     },
     [clearViewState, commitPrefs, connectSocket],
@@ -940,23 +666,10 @@ export function MatchLiveProvider({
   const startReplay = useCallback(
     async (cycle: number, sinceSeq: number) => {
       stopReplayTimer();
-      const reqGen = replayReqGenRef.current + 1;
-      replayReqGenRef.current = reqGen;
-
-      setReplayState({
-        active: true,
-        playing: false,
-        cycle,
-        queue: [],
-        index: 0,
-        loading: true,
-        error: null,
-      });
-
+      const reqGen = ++replayReqGenRef.current;
+      setReplayState({ ...INITIAL_REPLAY, active: true, cycle, loading: true });
       try {
-        const res = await fetch(
-          `/api/matches/${encodeURIComponent(matchId)}/balls?cycle=${cycle}&since=${sinceSeq}`,
-        );
+        const res = await fetch(`/api/matches/${encodeURIComponent(matchId)}/balls?cycle=${cycle}&since=${sinceSeq}`);
         if (!mountedRef.current || reqGen !== replayReqGenRef.current) return;
         if (!res.ok) throw new Error("Failed to load match balls");
         const data = (await res.json()) as { balls: Record<string, unknown>[] };
@@ -964,42 +677,17 @@ export function MatchLiveProvider({
 
         const loaded = (data.balls ?? []).map(normalizeRestBall);
         if (loaded.length === 0) {
-          setReplayState({
-            active: true,
-            playing: false,
-            cycle,
-            queue: [],
-            index: 0,
-            loading: false,
-            error: "No remaining deliveries found for this match.",
-          });
+          setReplayState({ ...INITIAL_REPLAY, active: true, cycle, error: "No remaining deliveries found for this match." });
           return;
         }
-
         setReplayTruncatedNotice(null);
         setFrozenBanner(null);
         setFrozenHeader(null);
         setBalls([]);
-        setReplayState({
-          active: true,
-          playing: true,
-          cycle,
-          queue: loaded,
-          index: 0,
-          loading: false,
-          error: null,
-        });
+        setReplayState({ ...INITIAL_REPLAY, active: true, playing: true, cycle, queue: loaded });
       } catch {
         if (!mountedRef.current || reqGen !== replayReqGenRef.current) return;
-        setReplayState({
-          active: true,
-          playing: false,
-          cycle,
-          queue: [],
-          index: 0,
-          loading: false,
-          error: "Could not fetch remaining balls for replay.",
-        });
+        setReplayState({ ...INITIAL_REPLAY, active: true, cycle, error: "Could not fetch remaining balls for replay." });
       }
     },
     [matchId, setReplayState, stopReplayTimer],
@@ -1007,19 +695,15 @@ export function MatchLiveProvider({
 
   const watchFixture = useCallback(
     (fixture: QueueFixture) => {
-      if (fixture.status === "live" && fixture.cycle !== null) {
-        void watchLive();
-      } else if (fixture.status === "completed" && fixture.cycle !== null) {
-        void startReplay(fixture.cycle, 0);
-      }
+      if (fixture.status === "live" && fixture.cycle !== null) void watchLive();
+      else if (fixture.status === "completed" && fixture.cycle !== null) void startReplay(fixture.cycle, 0);
     },
     [startReplay, watchLive],
   );
 
   const toggleReplayPlaying = useCallback(() => {
     const current = replayRef.current;
-    if (!current.active || current.loading || current.error) return;
-    if (current.index >= current.queue.length) return;
+    if (!current.active || current.loading || current.error || current.index >= current.queue.length) return;
     setReplayState({ ...current, playing: !current.playing });
   }, [setReplayState]);
 
@@ -1030,168 +714,53 @@ export function MatchLiveProvider({
     const remaining = current.queue.slice(current.index).reverse();
     setBalls((existing) => {
       const seen = new Set(existing.map((b) => b.seq));
-      const add = remaining.filter((b) => !seen.has(b.seq));
-      return [...add, ...existing].slice(0, 120);
+      return [...remaining.filter((b) => !seen.has(b.seq)), ...existing].slice(0, 120);
     });
     setReplayState({ ...current, playing: false, index: current.queue.length });
   }, [setReplayState, stopReplayTimer]);
 
-  const displayScorecard = useMemo<ScorecardSnapshot>(() => {
-    if (replay.active && replay.queue.length > 0) {
-      return computeReplayScorecard(replay.queue, replay.index);
-    }
-    if (watchState) {
-      return EMPTY_SCORECARD;
-    }
-    if (frozenHeader && frozenBanner) {
-      return frozenHeader.scorecard;
-    }
-    return liveMatch?.scorecard ?? EMPTY_SCORECARD;
-  }, [frozenBanner, frozenHeader, liveMatch, replay, watchState]);
-
-  const headerState = useMemo<LiveHeaderState>(() => {
+  const { displayScorecard, headerState } = useMemo<{ displayScorecard: ScorecardSnapshot; headerState: LiveHeaderState }>(() => {
     if (replay.active) {
-      const { statusLabel, isLiveBadge } = deriveHeaderStatus(undefined, true);
-      return {
-        title: `Replaying Match (Cycle ${replay.cycle})`,
-        statusLabel,
-        isLiveBadge,
-        scorecard: displayScorecard,
-      };
+      const sc = replay.queue.length > 0 ? computeReplayScorecard(replay.queue, replay.index) : EMPTY_SCORECARD;
+      return { displayScorecard: sc, headerState: { title: `Replaying Match (Cycle ${replay.cycle})`, ...deriveHeaderStatus(undefined, true), scorecard: sc } };
     }
     if (watchState) {
-      if (watchState.reason === "match_ended_same_tournament") {
-        return {
-          title: watchState.fixture
-            ? `${watchState.fixture.teamA.shortName} vs ${watchState.fixture.teamB.shortName} — Match Ended`
-            : "Watched Match Ended",
-          statusLabel: "Finished",
-          isLiveBadge: false,
-          scorecard: EMPTY_SCORECARD,
-        };
-      }
-      if (watchState.reason === "tournament_ended") {
-        return {
-          title: watchState.tournament
-            ? `${watchState.tournament.seasonLabel} Complete`
-            : "Tournament Complete",
-          statusLabel: "Season Ended",
-          isLiveBadge: false,
-          scorecard: EMPTY_SCORECARD,
-        };
-      }
-      return {
-        title: "Previous match archived",
-        statusLabel: "Archived",
-        isLiveBadge: false,
-        scorecard: EMPTY_SCORECARD,
-      };
+      const title =
+        watchState.reason === "match_ended_same_tournament"
+          ? watchState.fixture ? `${watchState.fixture.teamA.shortName} vs ${watchState.fixture.teamB.shortName} — Match Ended` : "Watched Match Ended"
+          : watchState.reason === "tournament_ended"
+            ? watchState.tournament ? `${watchState.tournament.seasonLabel} Complete` : "Tournament Complete"
+            : "Previous match archived";
+      const statusLabel = watchState.reason === "match_ended_same_tournament" ? "Finished" : watchState.reason === "tournament_ended" ? "Season Ended" : "Archived";
+      return { displayScorecard: EMPTY_SCORECARD, headerState: { title, statusLabel, isLiveBadge: false, scorecard: EMPTY_SCORECARD } };
     }
     if (frozenHeader && frozenBanner) {
-      return frozenHeader;
+      return { displayScorecard: frozenHeader.scorecard, headerState: frozenHeader };
     }
     if (liveMatch) {
-      const { statusLabel, isLiveBadge } = deriveHeaderStatus(
-        liveMatch.status,
-        false,
-      );
-      return {
-        title: liveMatch.title,
-        statusLabel,
-        isLiveBadge,
-        scorecard: liveMatch.scorecard,
-      };
+      return { displayScorecard: liveMatch.scorecard, headerState: { title: liveMatch.title, ...deriveHeaderStatus(liveMatch.status, false), scorecard: liveMatch.scorecard } };
     }
-    return {
-      title: `Match: ${matchId}`,
-      statusLabel: wsStatus === "offline" ? "Offline" : "Connecting",
-      isLiveBadge: false,
-      scorecard: EMPTY_SCORECARD,
-    };
-  }, [
-    displayScorecard,
-    frozenBanner,
-    frozenHeader,
-    liveMatch,
-    matchId,
-    replay.active,
-    replay.cycle,
-    watchState,
-    wsStatus,
-  ]);
+    return { displayScorecard: EMPTY_SCORECARD, headerState: { title: `Match: ${matchId}`, statusLabel: wsStatus === "offline" ? "Offline" : "Connecting", isLiveBadge: false, scorecard: EMPTY_SCORECARD } };
+  }, [frozenBanner, frozenHeader, liveMatch, matchId, replay, watchState, wsStatus]);
 
   const value = useMemo<MatchLiveContextValue>(
     () => ({
-      matchId,
-      prefs,
-      season,
-      upcoming,
-      liveMatch,
-      loading,
-      error,
-      wsStatus,
-      balls,
-      watchState,
-      frozenBanner,
-      replayTruncatedNotice,
-      replay,
-      displayScorecard,
-      headerState,
-      fetchSnapshot,
-      retryConnection,
-      dismissReplayTruncated,
-      watchLive,
-      followNewSeason,
-      toggleFollowSeason,
-      toggleFixtureQueue,
-      startReplay,
-      watchFixture,
-      toggleReplayPlaying,
-      skipReplayToEnd,
-      subscribeEvents,
+      matchId, prefs, season, upcoming, liveMatch, loading, error, wsStatus, balls, watchState, frozenBanner, replayTruncatedNotice, replay,
+      displayScorecard, headerState, fetchSnapshot, retryConnection, dismissReplayTruncated, watchLive, followNewSeason, toggleFollowSeason,
+      toggleFixtureQueue, startReplay, watchFixture, toggleReplayPlaying, skipReplayToEnd, subscribeEvents,
     }),
     [
-      matchId,
-      prefs,
-      season,
-      upcoming,
-      liveMatch,
-      loading,
-      error,
-      wsStatus,
-      balls,
-      watchState,
-      frozenBanner,
-      replayTruncatedNotice,
-      replay,
-      displayScorecard,
-      headerState,
-      fetchSnapshot,
-      retryConnection,
-      dismissReplayTruncated,
-      watchLive,
-      followNewSeason,
-      toggleFollowSeason,
-      toggleFixtureQueue,
-      startReplay,
-      watchFixture,
-      toggleReplayPlaying,
-      skipReplayToEnd,
-      subscribeEvents,
+      matchId, prefs, season, upcoming, liveMatch, loading, error, wsStatus, balls, watchState, frozenBanner, replayTruncatedNotice, replay,
+      displayScorecard, headerState, fetchSnapshot, retryConnection, dismissReplayTruncated, watchLive, followNewSeason, toggleFollowSeason,
+      toggleFixtureQueue, startReplay, watchFixture, toggleReplayPlaying, skipReplayToEnd, subscribeEvents,
     ],
   );
 
-  return (
-    <MatchLiveContext.Provider value={value}>
-      {children}
-    </MatchLiveContext.Provider>
-  );
+  return <MatchLiveContext.Provider value={value}>{children}</MatchLiveContext.Provider>;
 }
 
 export function useMatchLive(): MatchLiveContextValue {
   const ctx = useContext(MatchLiveContext);
-  if (!ctx) {
-    throw new Error("useMatchLive must be used within a MatchLiveProvider");
-  }
+  if (!ctx) throw new Error("useMatchLive must be used within a MatchLiveProvider");
   return ctx;
 }
