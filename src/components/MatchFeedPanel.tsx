@@ -1,7 +1,9 @@
 "use client";
 
+import { useEffect, useMemo, useState } from "react";
 import { useMatchLive, type FeedBall } from "@/components/MatchLiveProvider";
 import { TournamentQueueBar } from "@/components/TournamentQueueBar";
+import { groupBallsByOver } from "@/lib/ws-reconnect";
 
 function ballBadge(ball: FeedBall): { text: string; tone: string } {
   if (ball.isWicket) return { text: "W", tone: "badge-wicket" };
@@ -37,6 +39,15 @@ export function MatchFeedPanel() {
     toggleReplayPlaying,
     skipReplayToEnd,
   } = useMatchLive();
+
+  const [expandedOvers, setExpandedOvers] = useState<Record<string, boolean>>({});
+  const activeFeedCycle = replay.active ? replay.cycle : prefs.watchedCycle;
+
+  useEffect(() => {
+    setExpandedOvers({});
+  }, [activeFeedCycle]);
+
+  const overGroups = useMemo(() => groupBallsByOver(balls), [balls]);
 
   const isFollowingSeason = Boolean(
     season && prefs.mode === "tournament" && prefs.tournamentId === season.id,
@@ -249,34 +260,109 @@ export function MatchFeedPanel() {
             Waiting for the next delivery on this match. Live balls appear automatically.
           </p>
         ) : (
-          <ul className="ball-list">
-            {balls.map((ball) => {
-              const badge = ballBadge(ball);
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}>
+            {overGroups.map((group, idx) => {
+              const isExpanded = expandedOvers[group.key] ?? idx === 0;
+              const chronological = [...group.balls].reverse();
+              const summaryText = `${group.runs} run${group.runs === 1 ? "" : "s"}${
+                group.wickets > 0 ? ` · ${group.wickets}W` : ""
+              }`;
+
               return (
-                <li key={ball.seq} className="ball-item">
-                  <span className={`ball-badge ${badge.tone}`} aria-label={badge.text}>
-                    {badge.text}
-                  </span>
-                  <div className="ball-body">
-                    <div className="ball-meta">
-                      <span className="ball-over">
-                        {ball.overNum}.{ball.ballInOver}
-                      </span>
-                      <span className="muted" style={{ fontSize: "0.78rem" }}>
-                        {ball.bowler.name} to {ball.batter.name}
+                <div
+                  key={group.key}
+                  style={{
+                    border: "1px solid var(--border)",
+                    borderRadius: "0.6rem",
+                    background: "var(--surface)",
+                    overflow: "hidden",
+                  }}
+                >
+                  <button
+                    type="button"
+                    aria-expanded={isExpanded}
+                    onClick={() =>
+                      setExpandedOvers((prev) => ({
+                        ...prev,
+                        [group.key]: !isExpanded,
+                      }))
+                    }
+                    style={{
+                      width: "100%",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "0.5rem",
+                      flexWrap: "wrap",
+                      padding: "0.55rem 0.7rem",
+                      background: "var(--surface-elevated)",
+                      border: "none",
+                      borderBottom: isExpanded ? "1px solid var(--border)" : "none",
+                      color: "var(--text)",
+                      font: "inherit",
+                      cursor: "pointer",
+                      textAlign: "left",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
+                      <strong style={{ fontSize: "0.82rem" }}>{group.overLabel}</strong>
+                      <span className="muted" style={{ fontSize: "0.75rem", fontVariantNumeric: "tabular-nums" }}>
+                        {summaryText}
                       </span>
                     </div>
-                    <p className="ball-commentary">
-                      {ball.commentary ??
-                        (ball.isWicket
-                          ? `Wicket! ${ball.batter.name} departs.`
-                          : `${ball.totalRuns} run${ball.totalRuns === 1 ? "" : "s"}.`)}
-                    </p>
-                  </div>
-                </li>
+                    <div style={{ display: "flex", alignItems: "center", gap: "0.3rem", flexWrap: "wrap" }}>
+                      {chronological.map((b) => {
+                        const chip = ballBadge(b);
+                        return (
+                          <span
+                            key={`chip-${b.seq}`}
+                            className={`ball-badge ${chip.tone}`}
+                            style={{ minWidth: "1.55rem", fontSize: "0.68rem", padding: "0.1rem 0.28rem" }}
+                          >
+                            {chip.text}
+                          </span>
+                        );
+                      })}
+                      <span className="muted" style={{ fontSize: "0.72rem", marginLeft: "0.2rem" }}>
+                        {isExpanded ? "Hide" : "Show"}
+                      </span>
+                    </div>
+                  </button>
+
+                  {isExpanded && (
+                    <ul className="ball-list" style={{ padding: "0.5rem" }}>
+                      {group.balls.map((ball) => {
+                        const badge = ballBadge(ball);
+                        return (
+                          <li key={ball.seq} className="ball-item">
+                            <span className={`ball-badge ${badge.tone}`} aria-label={badge.text}>
+                              {badge.text}
+                            </span>
+                            <div className="ball-body">
+                              <div className="ball-meta">
+                                <span className="ball-over">
+                                  {ball.overNum}.{ball.ballInOver}
+                                </span>
+                                <span className="muted" style={{ fontSize: "0.78rem" }}>
+                                  {ball.bowler.name} to {ball.batter.name}
+                                </span>
+                              </div>
+                              <p className="ball-commentary">
+                                {ball.commentary ??
+                                  (ball.isWicket
+                                    ? `Wicket! ${ball.batter.name} departs.`
+                                    : `${ball.totalRuns} run${ball.totalRuns === 1 ? "" : "s"}.`)}
+                              </p>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                </div>
               );
             })}
-          </ul>
+          </div>
         )}
       </section>
     </div>

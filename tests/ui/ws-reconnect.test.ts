@@ -13,6 +13,7 @@ import {
   computeReconnectDelayMs,
   computeReplayScorecard,
   deriveHeaderStatus,
+  groupBallsByOver,
   isStaleMatchSnapshot,
   matchPhaseRank,
 } from "../../src/lib/ws-reconnect.js";
@@ -215,5 +216,66 @@ describe("M2: ws-reconnect helpers", () => {
         currentInnings: 2,
       }),
     ).toBe(true);
+  });
+
+  it("groups deliveries by (innings, overNum) with run, wicket, and legal ball totals", () => {
+    const mkBall = (
+      seq: number,
+      innings: 1 | 2,
+      overNum: number,
+      ballInOver: number,
+      totalRuns: number,
+      opts?: { isWicket?: boolean; isLegal?: boolean },
+    ) => ({
+      seq,
+      cycle: 1,
+      innings,
+      overNum,
+      ballInOver,
+      isLegal: opts?.isLegal ?? true,
+      runsOffBat: totalRuns,
+      extrasType: null,
+      extrasRuns: 0,
+      totalRuns,
+      isWicket: opts?.isWicket ?? false,
+      dismissalType: null,
+      batter: { id: "b1", name: "Batter" },
+      bowler: { id: "w1", name: "Bowler" },
+      commentary: "Nice",
+      commentarySrc: "fallback" as const,
+    });
+
+    expect(groupBallsByOver([])).toEqual([]);
+
+    // Newest-first feed: Inn 2 Over 1, then Inn 1 Over 1 (with wide + wicket)
+    const grouped = groupBallsByOver([
+      mkBall(4, 2, 0, 1, 6),
+      mkBall(3, 1, 0, 2, 0, { isWicket: true }),
+      mkBall(2, 1, 0, 1, 1, { isLegal: false }),
+      mkBall(1, 1, 0, 1, 4),
+    ]);
+
+    expect(grouped).toHaveLength(2);
+    expect(grouped[0]).toMatchObject({
+      key: "2:0",
+      innings: 2,
+      overNum: 0,
+      overLabel: "Inn 2 · Over 1",
+      runs: 6,
+      wickets: 0,
+      legalBalls: 1,
+    });
+    expect(grouped[0].balls.map((b) => b.seq)).toEqual([4]);
+
+    expect(grouped[1]).toMatchObject({
+      key: "1:0",
+      innings: 1,
+      overNum: 0,
+      overLabel: "Inn 1 · Over 1",
+      runs: 5,
+      wickets: 1,
+      legalBalls: 2,
+    });
+    expect(grouped[1].balls.map((b) => b.seq)).toEqual([3, 2, 1]);
   });
 });

@@ -187,3 +187,48 @@ export function isStaleMatchSnapshot(
     matchPhaseRank(current.status, current.currentInnings)
   );
 }
+
+export interface OverGroup {
+  key: string;
+  innings: 1 | 2;
+  overNum: number;
+  overLabel: string;
+  runs: number;
+  wickets: number;
+  legalBalls: number;
+  balls: FeedBall[];
+}
+
+/**
+ * Groups deliveries by `(innings, overNum)` preserving newest-first group order.
+ * Within each group, `balls` keeps the input order (newest-first in live feed).
+ */
+export function groupBallsByOver(balls: ReadonlyArray<FeedBall>): OverGroup[] {
+  const groups: OverGroup[] = [];
+  const byKey = new Map<string, OverGroup>();
+
+  for (const ball of balls) {
+    const key = `${ball.innings}:${ball.overNum}`;
+    let group = byKey.get(key);
+    if (!group) {
+      group = {
+        key,
+        innings: ball.innings,
+        overNum: ball.overNum,
+        overLabel: `Inn ${ball.innings} · Over ${ball.overNum + 1}`,
+        runs: 0,
+        wickets: 0,
+        legalBalls: 0,
+        balls: [],
+      };
+      byKey.set(key, group);
+      groups.push(group);
+    }
+    group.runs += ball.totalRuns;
+    if (ball.isWicket) group.wickets += 1;
+    if (ball.isLegal) group.legalBalls += 1;
+    group.balls.push(ball);
+  }
+
+  return groups;
+}
