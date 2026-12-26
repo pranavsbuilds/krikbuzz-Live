@@ -608,17 +608,28 @@ export class SimulatorService {
       }
 
       if (committed.lastSettledOver) {
-        const leaderboard = await this.store.getLeaderboard(
-          matchId,
-          committed.match.cycle,
-        );
+        const tournamentId =
+          committed.match.tournamentId &&
+          committed.match.tournamentId !== "standalone"
+            ? committed.match.tournamentId
+            : null;
+        const [seasonLeaderboard, matchLeaderboard] = tournamentId
+          ? await Promise.all([
+              this.store.getSeasonLeaderboard(matchId, tournamentId),
+              this.store.getLeaderboard(matchId, committed.match.cycle),
+            ])
+          : [null, await this.store.getLeaderboard(matchId, committed.match.cycle)];
+
         const lbEvent: WsMatchEvent = {
           type: "leaderboard_update",
           matchId,
           cycle: committed.match.cycle,
           innings: committed.lastSettledOver.innings,
           overNum: committed.lastSettledOver.overNum,
-          leaderboard,
+          scope: seasonLeaderboard ? "season" : "match",
+          tournamentId,
+          leaderboard: seasonLeaderboard ?? matchLeaderboard,
+          matchLeaderboard,
         };
         this.broadcast(matchId, lbEvent);
         emittedEvents.push(lbEvent);

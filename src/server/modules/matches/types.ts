@@ -222,6 +222,10 @@ export interface MatchStore {
     userId: string,
   ): Promise<PredictionRecord[]>;
   getLeaderboard(matchId: string, cycle: number): Promise<LeaderboardEntry[]>;
+  getSeasonLeaderboard(
+    matchId: string,
+    tournamentId: string,
+  ): Promise<LeaderboardEntry[]>;
   updateBallCommentary(
     matchId: string,
     seq: number,

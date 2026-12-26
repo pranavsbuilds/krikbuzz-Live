@@ -116,10 +116,7 @@ export class MemoryMatchStore implements MatchStore {
       .map(clone);
   }
 
-  async getLeaderboard(matchId: string, cycle: number): Promise<LeaderboardEntry[]> {
-    const preds = (this.predictionsByMatch.get(matchId) ?? []).filter(
-      (p) => p.cycle === cycle,
-    );
+  private aggregateLeaderboard(preds: PredictionRecord[]): LeaderboardEntry[] {
     const byUser = new Map<
       string,
       {
@@ -167,6 +164,29 @@ export class MemoryMatchStore implements MatchStore {
         rank: idx + 1,
         ...entry,
       }));
+  }
+
+  async getLeaderboard(matchId: string, cycle: number): Promise<LeaderboardEntry[]> {
+    const preds = (this.predictionsByMatch.get(matchId) ?? []).filter(
+      (p) => p.cycle === cycle,
+    );
+    return this.aggregateLeaderboard(preds);
+  }
+
+  async getSeasonLeaderboard(
+    matchId: string,
+    tournamentId: string,
+  ): Promise<LeaderboardEntry[]> {
+    const fixtures = this.fixturesByTournament.get(tournamentId) ?? [];
+    const cycles = new Set<number>();
+    for (const f of fixtures) {
+      if (f.cycle !== null) cycles.add(f.cycle);
+    }
+    if (cycles.size === 0) return [];
+    const preds = (this.predictionsByMatch.get(matchId) ?? []).filter((p) =>
+      cycles.has(p.cycle),
+    );
+    return this.aggregateLeaderboard(preds);
   }
 
   async updateBallCommentary(

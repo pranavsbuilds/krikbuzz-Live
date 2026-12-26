@@ -234,4 +234,142 @@ describe("M4-M1: predictions migration & store methods", () => {
     ).rejects.toThrow(PredictionConflictError);
     expect(client.release).toHaveBeenCalledTimes(1);
   });
+
+  it("getSeasonLeaderboard aggregates across cycles in the same tournament and isolates other tournaments", async () => {
+    const store = new MemoryMatchStore();
+    await seedDemoMatch(store);
+    const match = await store.getMatch(DEMO_MATCH_ID);
+    const tournamentId = match!.tournamentId!;
+
+    await store.withTransaction(async (tx) => {
+      await tx.applyTournamentMutation({
+        updatedFixtures: [
+          {
+            id: "s1-f2",
+            tournamentId,
+            round: "SF",
+            slot: 2,
+            teamAId: "csk",
+            teamBId: "mi",
+            status: "completed",
+            toss: null,
+            winnerTeamId: "csk",
+            resultSummary: "CSK won",
+            innings1: null,
+            innings2: null,
+            simulatedFast: false,
+            cycle: 2,
+            completedAt: "2026-12-25T01:00:00.000Z",
+          },
+        ],
+      });
+    });
+    await store.upsertTournament(
+      {
+        id: "ipl-2027-s2",
+        seasonNumber: 2,
+        seasonLabel: "Season 2",
+        status: "live",
+        championTeamId: null,
+        championTeamName: null,
+        createdAt: "2026-12-25T02:00:00.000Z",
+        completedAt: null,
+      },
+      [
+        {
+          id: "s2-qf1",
+          tournamentId: "ipl-2027-s2",
+          round: "QF",
+          slot: 1,
+          teamAId: "rcb",
+          teamBId: "kkr",
+          status: "live",
+          toss: null,
+          winnerTeamId: null,
+          resultSummary: null,
+          innings1: null,
+          innings2: null,
+          simulatedFast: false,
+          cycle: 3,
+          completedAt: null,
+        },
+      ],
+    );
+
+    await store.withTransaction(async (tx) => {
+      await tx.insertPrediction({
+        id: "s-p1",
+        matchId: DEMO_MATCH_ID,
+        cycle: 1,
+        userId: "u1",
+        userName: "Aarav",
+        innings: 1,
+        overNum: 0,
+        bucket: "0-5",
+      });
+      await tx.insertPrediction({
+        id: "s-p2",
+        matchId: DEMO_MATCH_ID,
+        cycle: 2,
+        userId: "u1",
+        userName: "Aarav",
+        innings: 1,
+        overNum: 0,
+        bucket: "6-10",
+      });
+      await tx.insertPrediction({
+        id: "s-p3",
+        matchId: DEMO_MATCH_ID,
+        cycle: 3,
+        userId: "u1",
+        userName: "Aarav",
+        innings: 1,
+        overNum: 0,
+        bucket: "11+",
+      });
+      await tx.scorePendingOverPredictions(DEMO_MATCH_ID, 1, 1, 0, 2, "0-5", simpleScore);
+      await tx.scorePendingOverPredictions(DEMO_MATCH_ID, 2, 1, 0, 8, "6-10", simpleScore);
+      await tx.scorePendingOverPredictions(DEMO_MATCH_ID, 3, 1, 0, 14, "11+", simpleScore);
+    });
+
+    const season1Board = await store.getSeasonLeaderboard(DEMO_MATCH_ID, tournamentId);
+    expect(season1Board).toEqual([
+      {
+        rank: 1,
+        userId: "u1",
+        name: "Aarav",
+        points: 20,
+        exactHits: 2,
+        predictionsCount: 2,
+        scoredCount: 2,
+      },
+    ]);
+    const season2Board = await store.getSeasonLeaderboard(DEMO_MATCH_ID, "ipl-2027-s2");
+    expect(season2Board[0]?.points).toBe(10);
+  });
+
+  it("PgMatchStore.getSeasonLeaderboard queries predictions across tournament_fixtures cycles", async () => {
+    const query = vi.fn<(sql: string, params?: unknown[]) => Promise<unknown>>(
+      async () => ({
+      rows: [
+        {
+          user_id: "u1",
+          name: "Aarav",
+          points: 20,
+          exact_hits: 2,
+          predictions_count: 2,
+          scored_count: 2,
+        },
+      ],
+      rowCount: 1,
+    }));
+    const pool = { query } as unknown as Pool;
+    const pgStore = new PgMatchStore(pool);
+
+    const res = await pgStore.getSeasonLeaderboard("demo", "ipl-2027-s1");
+    expect(res).toHaveLength(1);
+    expect(res[0]).toMatchObject({ rank: 1, userId: "u1", points: 20 });
+    expect(query.mock.calls[0]?.[0]).toContain("FROM tournament_fixtures tf");
+    expect(query.mock.calls[0]?.[1]).toEqual(["demo", "ipl-2027-s1"]);
+  });
 });

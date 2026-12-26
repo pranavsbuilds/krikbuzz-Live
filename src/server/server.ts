@@ -3,8 +3,19 @@ import http from "node:http";
 import next from "next";
 import { closePool, getPool, resolveDatabaseUrl } from "./db/index.js";
 import { runMigrations } from "./db/migrations.js";
-import { DEMO_MATCH_ID, seedAdminUserFromEnv, seedDemoMatch } from "./db/seed.js";
+import {
+  DEMO_MATCH_ID,
+  seedAdminUserFromEnv,
+  seedAdminUserInStore,
+  seedDemoMatch,
+} from "./db/seed.js";
 import { createApp } from "./index.js";
+import {
+  INVITE_RETENTION_DAYS,
+  MemoryUserStore,
+  PgUserStore,
+  type UserStore,
+} from "./modules/auth/index.js";
 import { MemoryMatchStore, PgMatchStore, type MatchStore } from "./modules/matches/index.js";
 import {
   DemoSimulatorLoop,
@@ -22,14 +33,22 @@ const ballRetentionCount = Number(process.env.BALL_RETENTION_COUNT ?? 5000);
 const tournamentRetentionCount = Number(process.env.TOURNAMENT_RETENTION_COUNT ?? 1150);
 const maxReplayBalls = Number(process.env.MAX_REPLAY_BALLS ?? 500);
 
-async function initStore(): Promise<MatchStore> {
+async function initStores(): Promise<{
+  store: MatchStore;
+  userStore: UserStore;
+}> {
   if (resolveDatabaseUrl()) {
     const pool = getPool();
     await runMigrations(pool);
     await seedAdminUserFromEnv(pool);
+    const pgUserStore = new PgUserStore(pool);
+    const cutoffIso = new Date(
+      Date.now() - INVITE_RETENTION_DAYS * 86_400_000,
+    ).toISOString();
+    await pgUserStore.pruneStaleInvites(cutoffIso);
     const pgStore = new PgMatchStore(pool);
     await seedDemoMatch(pgStore);
-    return pgStore;
+    return { store: pgStore, userStore: pgUserStore };
   }
 
   if (!dev) {
@@ -37,15 +56,17 @@ async function initStore(): Promise<MatchStore> {
   }
 
   console.warn(
-    "[Krikbuzz Live] DATABASE_URL not set — using in-memory MatchStore for local dev.",
+    "[Krikbuzz Live] DATABASE_URL not set — using in-memory MatchStore & UserStore for local dev.",
   );
   const memStore = new MemoryMatchStore();
   await seedDemoMatch(memStore);
-  return memStore;
+  const memUserStore = new MemoryUserStore();
+  await seedAdminUserInStore(memUserStore);
+  return { store: memStore, userStore: memUserStore };
 }
 
 async function main() {
-  const store = await initStore();
+  const { store, userStore } = await initStores();
   let demoLoop: DemoSimulatorLoop | null = null;
   const onActivity = () => demoLoop?.touchActivity();
 
@@ -67,7 +88,13 @@ async function main() {
   const handle = nextApp.getRequestHandler();
   await nextApp.prepare();
 
-  const app = createApp({ store, simulatorService, onActivity, maxReplayBalls });
+  const app = createApp({
+    store,
+    userStore,
+    simulatorService,
+    onActivity,
+    maxReplayBalls,
+  });
 
   // Delegate non-API, non-WS HTTP requests to Next.js
   app.all("*splat", (req, res) => {

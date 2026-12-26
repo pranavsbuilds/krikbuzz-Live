@@ -71,7 +71,7 @@ Copy `.env.example` to `.env` (never commit `.env` or real keys):
 ## 4. Feature Status Checklist
 
 ### Mandatory (M1–M7)
-- [ ] **M1 Auth & roles** — Signup, login, Bearer token, server-enforced `fan` & `admin` roles
+- [x] **M1 Auth & roles** — Signup, login, Bearer token, server-enforced `fan` & `admin` roles, root-admin one-time invites (`MAX_ADMINS = 4`), immediate revocation
 - [ ] **M2 Live feed & scorecard** — Sequenced balls (`seq`), legal-ball overs, runs, wickets, run rate
 - [ ] **M3 Realtime** — `/ws?matchId=<id>&since=<seq>` fan-out `< 1 s`, ordered catch-up replay
 - [ ] **M4 Predictions** — `0-5` / `6-10` / `11+` per over, over-lock, `10`/`3`/`0` scoring, live leaderboard
@@ -97,3 +97,4 @@ Copy `.env.example` to `.env` (never commit `.env` or real keys):
 | :--- | :--- | :--- | :--- |
 | Day 1 (22 Dec 2026) | Modular monolith scaffold, `/api/health`, mobile-first shell, docs, lint/test setup | Antigravity | Verified `GET /api/health` contract, lint, typecheck, and secret hygiene |
 | Day 3 (24 Dec 2026) | Tournament-at-a-time DB retention, schema index cleanup, 4-case `cycle`-scoped WS replay, `MAX_REPLAY_BALLS` cap, Watch/Queue UI, & 1 ball/s paced replay | Antigravity (`prompt-to-plan`) | Designed & implemented M1–M5 with 93/93 unit/E2E tests, `typecheck`, `lint`, and `build` passing |
+| Day 4 (25 Dec 2026) | M1 Auth, Roles & Admin Hierarchy (`UserStore`, env-only immutable root admin, hashed 24h one-time invites, live DB revocation, login/signup/accept-invite/admin UI) | Antigravity | Completed M1.1–M1.6 on `feat/auth-m1` with bounded rate limiting and zero-conflict simulator guard |

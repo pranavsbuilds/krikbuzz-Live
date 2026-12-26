@@ -12,6 +12,7 @@ export interface JwtPayload {
   email: string;
   name: string;
   role: UserRole;
+  isRootAdmin: boolean;
   iat: number;
   exp: number;
 }
@@ -21,6 +22,7 @@ export interface SignTokenInput {
   email: string;
   name: string;
   role: UserRole;
+  isRootAdmin?: boolean;
   expiresInSeconds?: number;
 }
 
@@ -63,6 +65,7 @@ export function signJwt(
       email: input.email,
       name: input.name,
       role: input.role,
+      isRootAdmin: Boolean(input.isRootAdmin),
       iat: now,
       exp,
     } satisfies JwtPayload),
@@ -120,6 +123,7 @@ export function verifyJwt(
     typeof payload.email !== "string" ||
     typeof payload.name !== "string" ||
     (payload.role !== "fan" && payload.role !== "admin") ||
+    (payload.isRootAdmin !== undefined && typeof payload.isRootAdmin !== "boolean") ||
     typeof payload.exp !== "number"
   ) {
     throw new Error("Invalid JWT claims");
@@ -130,7 +134,10 @@ export function verifyJwt(
     throw new Error("JWT expired");
   }
 
-  return payload;
+  return {
+    ...payload,
+    isRootAdmin: Boolean(payload.isRootAdmin),
+  };
 }
 
 export function hashPassword(password: string): string {

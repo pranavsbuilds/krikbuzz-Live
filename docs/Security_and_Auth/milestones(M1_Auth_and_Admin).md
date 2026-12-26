@@ -23,15 +23,15 @@
   - Preserve existing `DROP INDEX IF EXISTS idx_balls_match_seq;` and `idx_tournament_fixtures_cycle` unchanged.
   - `ALTER TABLE users ADD COLUMN IF NOT EXISTS is_root_admin BOOLEAN NOT NULL DEFAULT false;`
   - `admin_invites` stores only SHA-256 `token_hash`, never raw tokens, with `ON DELETE SET NULL` on `created_by` and `used_by` so deleting an invited admin never hits FK violation `23503`.
-  - `acceptInviteAtomic` receives a pre-hashed `passwordHash` so `scryptSync` never executes inside a Postgres transaction (`PG_POOL_MAX=10`).
+  - `acceptInviteAtomic` receives a pre-hashed `passwordHash` so `scryptSync` never executes inside a Postgres transaction (`PG_POOL_MAX=10`), and rejects any email that already exists (no existing fan can ever be promoted to admin).
   - `PgUserStore` acquires `pg_advisory_xact_lock(hashtext('krikbuzz_admin_cap'))` (transaction-pooler safe) + `FOR UPDATE` on the invite row; `MemoryUserStore` imports `KeyedMutex` read-only from `src/server/modules/simulator/mutex.ts` using key `"auth"`.
   - `pruneStaleInvites(cutoffIso)` deletes used/expired rows older than `INVITE_RETENTION_DAYS = 7` without touching active pending invites, `users`, or tournament retention tables.
   - `deleteInvitedAdmin` throws `RootAdminProtectedError` if `is_root_admin === true`, and clears memory invite references on delete.
-  - `seedAdminUserFromEnv(pool)` promotes matching `ADMIN_EMAIL` to `is_root_admin = true` and avoids PK collision if `"seed-admin"` belongs to a previous email; add `seedAdminUserInStore(store)` for zero-DB dev mode.
+  - `seedAdminUserFromEnv(pool)` treats `ADMIN_EMAIL` / `ADMIN_PASSWORD` as the immutable env-only source of truth for the root admin row (`is_root_admin = true` or legacy `id = 'seed-admin' AND role = 'admin'`), syncing `email` and `password_hash` on restart (skipping hash rewrite if password already matches). If `ADMIN_EMAIL` collides with an existing non-root user (`role = 'fan'` or invited admin), log a clear error and skip sync without crashing boot — never promote a fan. Mirror the exact same rules in `seedAdminUserInStore(store)` for zero-DB dev mode.
 - **Gate ✅:**
-  - [ ] `npx vitest run tests/auth/store.test.ts` passes
-  - [ ] `npm run typecheck` passes
-  - [ ] Commit: `feat(auth): add UserStore adapters, admin_invites schema with pruning, and root admin seed (M1.1)`
+  - [x] `npx vitest run tests/auth/store.test.ts` passes
+  - [x] `npm run typecheck` passes
+  - [x] Commit: `feat(auth): add UserStore adapters, admin_invites schema with pruning, and root admin seed (M1.1)`
 
 ---
 
@@ -51,9 +51,9 @@
   - `createAuthGuards(userStore)` verifies live user existence and current role/root status for `/api/auth/me`, `/api/admin/*`, and `POST /api/matches/:id/simulate`, syncing fresh DB role/name onto `req.user`.
   - Keep stateless `requireAuth` and `requireAdmin` exports intact for existing tests/callers.
 - **Gate ✅:**
-  - [ ] `npx vitest run tests/auth/jwt.test.ts` passes
-  - [ ] `npm run typecheck` passes
-  - [ ] Commit: `feat(auth): add isRootAdmin JWT claim and requireRootAdmin guard (M1.2)`
+  - [x] `npx vitest run tests/auth/jwt.test.ts` passes
+  - [x] `npm run typecheck` passes
+  - [x] Commit: `feat(auth): add isRootAdmin JWT claim and requireRootAdmin guard (M1.2)`
 
 ---
 
@@ -81,9 +81,9 @@
   - `src/server/server.ts` uses `resolveDatabaseUrl()` (prefers `SUPABASE_DATABASE_URL`, falls back to `DATABASE_URL`), reuses `getPool()`, seeds root admin, and runs `pruneStaleInvites` once at boot.
   - `/api/auth/*`, `/api/admin/*`, and `/api/health` do **not** call `onActivity`.
 - **Gate ✅:**
-  - [ ] `npx vitest run tests/auth/api.test.ts tests/auth/store.test.ts tests/auth/jwt.test.ts` passes
-  - [ ] `npm run typecheck` passes
-  - [ ] Commit: `feat(auth): add signup, login, me, and root-admin invite APIs (M1.3)`
+  - [x] `npx vitest run tests/auth/api.test.ts tests/auth/store.test.ts tests/auth/jwt.test.ts` passes
+  - [x] `npm run typecheck` passes
+  - [x] Commit: `feat(auth): add signup, login, me, and root-admin invite APIs (M1.3)`
 
 ---
 
@@ -103,9 +103,9 @@
   - Verifies `/api/auth/*`, `/api/admin/*`, and `/api/health` do **not** invoke `onActivity`.
   - Verifies `store.pruneOldestCompletedTournaments(...)` never removes `users` or `admin_invites`, and deleting an invited admin does not affect existing `predictions` or leaderboard reads.
 - **Gate ✅:**
-  - [ ] `npx vitest run tests/auth/integration.test.ts` passes
-  - [ ] `npm run typecheck` passes
-  - [ ] Commit: `test(auth): add cross-module auth, simulator, predictions, and retention tests (M1.4)`
+  - [x] `npx vitest run tests/auth/integration.test.ts` passes
+  - [x] `npm run typecheck` passes
+  - [x] Commit: `test(auth): add cross-module auth, simulator, predictions, and retention tests (M1.4)`
 
 ---
 
@@ -128,8 +128,8 @@
   - `/admin` reads match status from `GET /api/matches` (never `?since=0`), shows manual scenario stepper to all admins, and shows `Admins (X / 4)` invite/revoke/delete controls only to the root admin.
   - Delete admin uses a single inline confirmation step (`Confirm Delete` / `Cancel`).
 - **Gate ✅:**
-  - [ ] `npm run typecheck && npm run lint && npm run build` passes
-  - [ ] Commit: `feat(ui): add login, signup, accept-invite, and minimal admin pages (M1.5)`
+  - [x] `npm run typecheck && npm run lint && npm run build` passes
+  - [x] Commit: `feat(ui): add login, signup, accept-invite, and minimal admin pages (M1.5)`
 
 ---
 
@@ -142,13 +142,13 @@
 | `README.md` | MODIFY |
 
 - **Gate ✅:**
-  - [ ] `npm test` passes (all unit, API, WS, retention, DB pool, and E2E tests)
-  - [ ] `npm run typecheck` passes
-  - [ ] `npm run lint` passes
-  - [ ] `npm run build` passes (confirm `next.config.mjs` intact, no `next.config.ts`)
-  - [ ] Secret scan clean (no `.env` / `.env.local` values, JWT secrets, or plaintext tokens in git diff/working tree)
-  - [ ] `README.md` M1 checkbox updated to `[x]`
-  - [ ] Final commit (if needed) and `git push`
+  - [x] `npm test` passes (all unit, API, WS, retention, DB pool, and E2E tests)
+  - [x] `npm run typecheck` passes
+  - [x] `npm run lint` passes
+  - [x] `npm run build` passes (confirm `next.config.mjs` intact, no `next.config.ts`)
+  - [x] Secret scan clean (no `.env` / `.env.local` values, JWT secrets, or plaintext tokens in git diff/working tree)
+  - [x] `README.md` M1 checkbox updated to `[x]`
+  - [x] Final commit (if needed) and `git push`
 
 ---
 
@@ -169,9 +169,9 @@
 
 | # | Milestone | Status | Model | New Files | Modified Files |
 | :--- | :--- | :---: | :--- | :---: | :---: |
-| M1.1 | Schema, `UserStore` Adapters, Invite Pruning & Root Admin Seed | Next | Gemini Helium (Extra High) | 4 | 2 |
-| M1.2 | JWT Claim Update & `requireRootAdmin` Guard | — | Gemini Helium (High) | 0 | 3 |
-| M1.3 | Auth & Admin-Invite REST API (Pooler-Safe & Render-Safe) | — | Gemini Helium (High) | 2 | 3 |
-| M1.4 | Integration Testing & Connectivity Gate | — | Gemini Helium (High) | 1 | 0 |
-| M1.5 | Auth UI Pages & Minimal `/admin` Page | — | Gemini Helium (Medium) | 5 | 1 |
-| M1.6 | Final Complete System Test Gate & Docs Sync | — | Gemini Helium (Low) | 0 | 1 |
+| M1.1 | Schema, `UserStore` Adapters, Invite Pruning & Root Admin Seed | ✅ Done | Gemini Helium (Extra High) | 4 | 2 |
+| M1.2 | JWT Claim Update & `requireRootAdmin` Guard | ✅ Done | Gemini Helium (High) | 0 | 3 |
+| M1.3 | Auth & Admin-Invite REST API (Pooler-Safe & Render-Safe) | ✅ Done | Gemini Helium (High) | 2 | 3 |
+| M1.4 | Integration Testing & Connectivity Gate | ✅ Done | Gemini Helium (High) | 1 | 0 |
+| M1.5 | Auth UI Pages & Minimal `/admin` Page | ✅ Done | Gemini Helium (Medium) | 5 | 1 |
+| M1.6 | Final Complete System Test Gate & Docs Sync | ✅ Done | Gemini Helium (Low) | 0 | 1 |

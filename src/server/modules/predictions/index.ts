@@ -1,4 +1,5 @@
-import { Router, type Response } from "express";
+import { Router, type Request, type Response } from "express";
+import { getJwtSecret, verifyJwt } from "../auth/jwt.js";
 import { requireAuth, type AuthenticatedRequest } from "../auth/middleware.js";
 import {
   PredictionConflictError,
@@ -27,6 +28,18 @@ function handlePredictionError(err: unknown, res: Response): void {
   }
   console.error("Predictions route error:", err);
   res.status(500).json({ error: "Internal server error" });
+}
+
+function extractOptionalUserId(req: Request): string | undefined {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || typeof authHeader !== "string") return undefined;
+  const match = /^Bearer\s+(\S+)$/i.exec(authHeader.trim());
+  if (!match) return undefined;
+  try {
+    return verifyJwt(match[1], getJwtSecret()).sub;
+  } catch {
+    return undefined;
+  }
 }
 
 export interface PredictionsRouterDeps {
@@ -106,12 +119,14 @@ export function createPredictionsRouter(deps: PredictionsRouterDeps): Router {
     },
   );
 
-  // Contract: GET /api/matches/:id/leaderboard
-  router.get("/:id/leaderboard", async (req, res: Response) => {
+  // Contract: GET /api/matches/:id/leaderboard?scope=season|match
+  router.get("/:id/leaderboard", async (req: Request, res: Response) => {
     try {
       const matchId = String(req.params.id);
       deps.onActivity?.(matchId);
-      const data = await service.getLeaderboard(matchId);
+      const scope = req.query.scope === "match" ? "match" : "season";
+      const currentUserId = extractOptionalUserId(req);
+      const data = await service.getLeaderboard(matchId, scope, currentUserId);
       res.status(200).json(data);
     } catch (err) {
       handlePredictionError(err, res);
@@ -135,12 +150,15 @@ export {
 } from "./scoring.js";
 
 export {
+  LEADERBOARD_TOP_LIMIT,
   PredictionLockedError,
   PredictionNotFoundError,
   PredictionValidationError,
   PredictionsService,
   VALID_BUCKETS,
   toPublicPrediction,
+  type LeaderboardResult,
+  type LeaderboardScope,
   type PredictionMutationInput,
   type PublicPrediction,
 } from "./service.js";

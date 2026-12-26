@@ -13,7 +13,9 @@ In Krikbuzz Live, the cryptographic primitives (`hashPassword`, `verifyPassword`
 ```text
   [.env / .env.local / Render env: ADMIN_EMAIL / ADMIN_PASSWORD]
                  |
-                 v  (on server boot, idempotent)
+                 v  (on server boot; env is single source of truth;
+                     root email/password immutable via app;
+                     never promotes an existing fan — logs error & skips on collision)
         +------------------+
         |   Root Admin     |  role='admin', is_root_admin=true (1 slot)
         +------------------+
@@ -65,7 +67,7 @@ In Krikbuzz Live, the cryptographic primitives (`hashPassword`, `verifyPassword`
 | **Removal** | Empty stub behavior of `authRouter` (no real auth routes) | `src/server/modules/auth/index.ts` | Replaced by `createAuthRouter(deps)` and `createAdminRouter(deps)` while preserving `authRouter` export for backwards compatibility |
 | **Fix** | Missing `is_root_admin` flag in DB schema & JWT | `src/server/db/migrations.ts`, `src/server/modules/auth/jwt.ts` | Add `is_root_admin BOOLEAN NOT NULL DEFAULT false` and `isRootAdmin: boolean` claim |
 | **Fix** | Stateless `requireAdmin` allows deleted admins to keep calling routes until JWT expiry | `src/server/modules/auth/middleware.ts`, `src/server/index.ts` | Add `createAuthGuards(userStore)` verifying live row existence and role/root flags on `/api/auth/me`, `/api/admin/*`, and `POST /api/matches/:id/simulate` (mounted in `createApp`) |
-| **Fix** | `seedAdminUserFromEnv` uses `ON CONFLICT (email) DO NOTHING` and ignores `is_root_admin` / existing `seed-admin` ID collisions | `src/server/db/seed.ts` | Promote matching `ADMIN_EMAIL` to `role = 'admin', is_root_admin = true` safely and fall back cleanly if `seed-admin` belongs to a different historical email |
+| **Fix** | `seedAdminUserFromEnv` uses `ON CONFLICT (email) DO NOTHING`, ignores `is_root_admin`, and does not guard against fan promotion or env-managed root updates | `src/server/db/seed.ts` | Sync the existing root admin row (`is_root_admin = true`, or legacy `id = 'seed-admin'` when `role = 'admin'`) to `ADMIN_EMAIL` / `ADMIN_PASSWORD` (root email/password are immutable via app). Never promote an existing fan or non-root user: if `ADMIN_EMAIL` collides with one, log a clear error and skip sync without crashing boot |
 | **New Feature** | `UserStore` adapters (`MemoryUserStore` + `PgUserStore`) with stale-invite pruning | `src/server/modules/auth/{types,memory-store,pg-store}.ts` | Full CRUD + transactional invite redemption + atomic `MAX_ADMINS = 4` cap + `pruneStaleInvites()` |
 | **New Feature** | Auth & Admin-Invite REST API with bounded IP throttling | `src/server/modules/auth/{service,index}.ts`, `src/server/index.ts`, `src/server/server.ts` | `/signup`, `/login`, `/me`, `/accept-invite`, `/api/admin/admins`, `/api/admin/invites` |
 | **New Feature** | Auth UI pages & minimal `/admin` page | `src/components/AuthBar.tsx`, `src/app/{login,signup,accept-invite,admin}/page.tsx`, `src/app/page.tsx` | Mobile-first forms storing `krikbuzz_token`, root-admin invite copy + inline 1-step delete confirm, zero WS connections, zero `?since=0` |
@@ -95,9 +97,12 @@ In Krikbuzz Live, the cryptographic primitives (`hashPassword`, `verifyPassword`
 ### `src/server/db/seed.ts`
 - Update `seedAdminUserFromEnv(pool)`:
   - Normalize `ADMIN_EMAIL` lowercase; skip if either `ADMIN_EMAIL` or `ADMIN_PASSWORD` is empty.
-  - If a row with `email` already exists, update `role = 'admin', is_root_admin = true` (leaving password hash unchanged so env rotations don't silently clobber modified hashes unless explicitly desired).
-  - If inserting a new row and id `"seed-admin"` is already occupied by a different email, use `randomUUID()` instead of failing with a PK collision on `users_pkey`.
-- Add `seedAdminUserInStore(store)` so local zero-secret dev (when `resolveDatabaseUrl()` returns `undefined`) also seeds the root admin into `MemoryUserStore` whenever `ADMIN_EMAIL` and `ADMIN_PASSWORD` are set.
+  - Root admin `email` and `password_hash` are **immutable via the app** and managed solely by server env (`ADMIN_EMAIL` / `ADMIN_PASSWORD`).
+  - **No fan promotion rule:** look up any row matching `ADMIN_EMAIL`. If a row exists with `is_root_admin = false` (a `fan` or invited admin), **log a clear error and skip root-admin sync without crashing boot** — never promote it.
+  - Otherwise locate the existing root admin row (`WHERE is_root_admin = true`, or legacy `id = 'seed-admin' AND role = 'admin'`):
+    - If found, update `email = $email`, `role = 'admin'`, `is_root_admin = true`, and update `password_hash` when `verifyPassword(ADMIN_PASSWORD, existing.password_hash)` is `false` (so env rotations take effect on restart without redundant `scryptSync` writes).
+    - If not found, insert a new root admin row using `id = 'seed-admin'` (falling back to `randomUUID()` only if `'seed-admin'` is unexpectedly occupied by a non-root row).
+- Add `seedAdminUserInStore(store)` applying the exact same env-only sync and no-fan-promotion rules for local zero-secret dev (when `resolveDatabaseUrl()` returns `undefined`).
 
 ### `src/server/modules/auth/jwt.ts` & `src/server/modules/auth/middleware.ts`
 - Add `isRootAdmin?: boolean` to `SignTokenInput` and `isRootAdmin: boolean` to `JwtPayload`. Default to `false` when omitted in `signJwt` or missing in verified legacy tokens so existing tests stay green.
@@ -164,7 +169,7 @@ In Krikbuzz Live, the cryptographic primitives (`hashPassword`, `verifyPassword`
 | File | Action | What Changes |
 | :--- | :--- | :--- |
 | `src/server/db/migrations.ts` | MODIFY | Add `is_root_admin` column and `admin_invites` table (`ON DELETE SET NULL` FKs) + partial index |
-| `src/server/db/seed.ts` | MODIFY | Promote `ADMIN_EMAIL` to `is_root_admin = true` safely (collision-safe ID); add `seedAdminUserInStore` |
+| `src/server/db/seed.ts` | MODIFY | Sync root admin `email`/`password_hash` from env only (immutable via app); never promote existing fan (log error & skip on collision); add `seedAdminUserInStore` |
 | `src/server/modules/auth/types.ts` | CREATE | `UserStore` interface (incl. `pruneStaleInvites`), types, `MAX_ADMINS = 4`, domain errors |
 | `src/server/modules/auth/memory-store.ts` | CREATE | Mutex-serialized in-memory `UserStore` + stale-invite pruning + ref clearing on delete |
 | `src/server/modules/auth/pg-store.ts` | CREATE | Pooler-safe transactional PostgreSQL `UserStore` (`pg_advisory_xact_lock`, pre-hashed password) |
@@ -193,8 +198,8 @@ In Krikbuzz Live, the cryptographic primitives (`hashPassword`, `verifyPassword`
 1. `POST /api/auth/signup` with `{ role: "admin" }` creates `role: "fan"`, `isRootAdmin: false`.
 2. Duplicate signup email returns `409`.
 3. `POST /api/auth/login` returns identical `401` message for unknown email and wrong password.
-4. Root admin seeded from `ADMIN_EMAIL` / `ADMIN_PASSWORD` logs in with `role: "admin"`, `isRootAdmin: true` (both Postgres via `resolveDatabaseUrl()` and `MemoryUserStore` dev mode).
-5. `seedAdminUserFromEnv` does not crash if `ADMIN_EMAIL` rotates when `"seed-admin"` already exists.
+4. Root admin seeded from `ADMIN_EMAIL` / `ADMIN_PASSWORD` logs in with `role: "admin"`, `isRootAdmin: true` (both Postgres via `resolveDatabaseUrl()` and `MemoryUserStore` dev mode). Rotating `ADMIN_EMAIL` or `ADMIN_PASSWORD` updates the root admin row on restart; no app endpoint can modify root admin email or password.
+5. `seedAdminUserFromEnv` / `seedAdminUserInStore` never promotes an existing `role = 'fan'` (or non-root) user if its email matches `ADMIN_EMAIL` — it logs a clear error and skips sync without crashing boot. `acceptInvite` rejects any email already belonging to an existing fan or admin with `409`.
 6. Root admin calls `POST /api/admin/invites` → receives copyable one-time link; DB row stores only `token_hash`; stale used/expired rows older than 7 days are pruned inline while active pending invites stay intact.
 7. Redeeming invite creates an admin (`isRootAdmin: false`); `hashPassword()` runs outside the transaction; reusing same token fails; expired token fails.
 8. Concurrent invite acceptance cannot exceed `MAX_ADMINS = 4` (`409`).

@@ -10,6 +10,23 @@ CREATE TABLE IF NOT EXISTS users (
   created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_root_admin BOOLEAN NOT NULL DEFAULT false;
+
+CREATE TABLE IF NOT EXISTS admin_invites (
+  id          TEXT PRIMARY KEY,
+  token_hash  TEXT UNIQUE NOT NULL,
+  email       TEXT,
+  created_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  expires_at  TIMESTAMPTZ NOT NULL,
+  used_at     TIMESTAMPTZ,
+  used_by     TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_admin_invites_expires
+  ON admin_invites (expires_at)
+  WHERE used_at IS NULL;
+
 CREATE TABLE IF NOT EXISTS tournaments (
   id                  TEXT PRIMARY KEY,
   season_number       INTEGER NOT NULL,

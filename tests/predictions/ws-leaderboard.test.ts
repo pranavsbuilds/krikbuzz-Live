@@ -83,6 +83,7 @@ describe("M4-M5: WebSocket leaderboard_update broadcast", () => {
       if (lbUpdate?.type === "leaderboard_update") {
         expect(lbUpdate.innings).toBe(1);
         expect(lbUpdate.overNum).toBe(0);
+        expect(lbUpdate.scope).toBe("season");
         expect(lbUpdate.leaderboard).toEqual([
           {
             rank: 1,
@@ -94,6 +95,7 @@ describe("M4-M5: WebSocket leaderboard_update broadcast", () => {
             scoredCount: 1,
           },
         ]);
+        expect(lbUpdate.matchLeaderboard).toEqual(lbUpdate.leaderboard);
       }
     } finally {
       ws.close();
