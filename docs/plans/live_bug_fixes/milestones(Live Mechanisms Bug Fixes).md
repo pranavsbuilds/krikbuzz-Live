@@ -100,12 +100,12 @@
   - Push checkpoint branch: `git push -u origin feat/live-and-ui`.
 
 - **Gate ✅:**
-  - [ ] `npm test` passes (all suites green).
-  - [ ] `npm run typecheck` passes.
-  - [ ] `npm run lint` passes.
-  - [ ] `npm run build` succeeds (both `next build` and `tsc -p tsconfig.server.json`).
-  - [ ] `docs/problem_faced/008-*.md` and index updated.
-  - [ ] Checkpoint pushed to `origin/feat/live-and-ui`.
+  - [x] `npm test` passes (all suites green — 25 files, 140 tests passed).
+  - [x] `npm run typecheck` passes.
+  - [x] `npm run lint` passes.
+  - [x] `npm run build` succeeds (both `next build` and `tsc -p tsconfig.server.json`).
+  - [x] `docs/problem_faced/008-*.md` and index updated.
+  - [x] Checkpoint pushed to `origin/feat/live-and-ui`.
 
 ---
 
@@ -116,7 +116,7 @@
 | M1 | Server WS Contract & Heartbeat | ✅ Done | Gemini Helium (High) | — | `hub.ts`, `service.ts`, `service.test.ts`, `hub.test.ts` |
 | M2 | Reconnect Helpers & `MatchLiveProvider` | ✅ Done | Gemini Helium (Extra High) | `ws-reconnect.ts`, `MatchLiveProvider.tsx`, `ws-reconnect.test.ts` | — |
 | M3 | Rewire Components & Preserve Auth M1 | ✅ Done | Gemini Helium (High) | — | `LiveNowBanner.tsx`, `MatchFeedPanel.tsx`, `PredictionsPanel.tsx`, `page.tsx` |
-| M4 | Integration Gate, Log #008 & Checkpoint Push | ⏳ Next | Gemini Hydrogen (High) | `008-duplicate-ws-and-reconnect-bugs.md` | `docs/problem_faced/README.md` |
+| M4 | Integration Gate, Log #008 & Checkpoint Push | ✅ Done | Gemini Hydrogen (High) | `008-duplicate-ws-and-reconnect-bugs.md` | `docs/problem_faced/README.md` |
 
 ---
 
