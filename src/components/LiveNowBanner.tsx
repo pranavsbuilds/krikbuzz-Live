@@ -8,17 +8,56 @@ function formatRound(round: string | null | undefined, slot: number | null | und
   return slot ? `${round}${slot}` : round;
 }
 
-export function LiveNowBanner() {
-  const { liveMatch, error, wsStatus } = useMatchLive();
+const BANNER_BUTTON_STYLE = {
+  width: "100%",
+  borderTop: "none",
+  borderLeft: "none",
+  borderRight: "none",
+  color: "inherit",
+  font: "inherit",
+  textAlign: "left" as const,
+  cursor: "pointer",
+};
+
+export function LiveNowBanner({ onSelectFeed }: { onSelectFeed?: () => void }) {
+  const {
+    liveMatch,
+    prefs,
+    replay,
+    watchState,
+    frozenBanner,
+    error,
+    wsStatus,
+    watchLive,
+  } = useMatchLive();
+
+  const handleClick = () => {
+    onSelectFeed?.();
+    const alreadyWatchingLive =
+      liveMatch !== null &&
+      prefs.watchedCycle === liveMatch.cycle &&
+      !replay.active &&
+      !watchState &&
+      !frozenBanner;
+    if (!alreadyWatchingLive) {
+      void watchLive();
+    }
+  };
 
   if (error && !liveMatch) {
     return (
-      <section className="live-now-banner" aria-label="Currently live match">
+      <button
+        type="button"
+        className="live-now-banner"
+        style={BANNER_BUTTON_STYLE}
+        aria-label="Watch live match"
+        onClick={handleClick}
+      >
         <span className="status-pill">LIVE FEED</span>
         <span className="muted" style={{ fontSize: "0.78rem" }}>
           Reconnecting to live match...
         </span>
-      </section>
+      </button>
     );
   }
 
@@ -47,10 +86,13 @@ export function LiveNowBanner() {
           : "LIVE NOW";
 
   return (
-    <section
+    <button
+      type="button"
       className="live-now-banner"
-      aria-label="Currently live match"
+      style={BANNER_BUTTON_STYLE}
+      aria-label={`Watch live match: ${liveMatch.title}`}
       aria-live="polite"
+      onClick={handleClick}
     >
       <div className="live-now-left">
         <span
@@ -77,6 +119,6 @@ export function LiveNowBanner() {
           ({liveMatch.scorecard.overs} ov · CRR {liveMatch.scorecard.runRate.toFixed(2)})
         </span>
       </div>
-    </section>
+    </button>
   );
 }

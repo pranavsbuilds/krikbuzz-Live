@@ -45,7 +45,7 @@ function MatchCentreShell() {
         </div>
       </header>
 
-      <LiveNowBanner />
+      <LiveNowBanner onSelectFeed={() => setActiveTab("feed")} />
 
       <main className="main-content" aria-live="polite">
         <section className="card" aria-label="Match scoreboard">
