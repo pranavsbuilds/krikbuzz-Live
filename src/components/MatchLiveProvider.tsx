@@ -590,6 +590,100 @@ export function MatchLiveProvider({ matchId = "demo", children }: { matchId?: st
     };
   }, [clearReconnectTimer, closeCurrentSocket, connectSocket, fetchSnapshot, stopReplayTimer]);
 
+  // HTTP fallback poll (3s) ONLY while WebSocket is offline (e.g., HTTP-only Preview proxies)
+  useEffect(() => {
+    if (wsStatus !== "offline") return;
+    let cancelled = false;
+    let inFlight = false;
+
+    const pollHttp = async () => {
+      if (cancelled || !mountedRef.current || inFlight) return;
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      inFlight = true;
+      try {
+        const snap = await fetchSnapshot();
+        const match = snap.match;
+        if (cancelled || !mountedRef.current || !match) return;
+
+        const p = prefsRef.current;
+        if (p.watchedCycle === null) {
+          anchorToLive(match);
+          return;
+        }
+
+        if (match.cycle !== p.watchedCycle) {
+          const decision = advanceOnMatchReset(p, {
+            tournamentId: match.tournament?.id ?? null,
+            fixtureId: match.tournament?.fixtureId ?? null,
+            cycle: match.cycle,
+            lastSeq: match.lastSeq,
+          });
+          commitPrefs(decision.prefs);
+          if (decision.switched) {
+            clearViewState();
+          } else if (decision.seasonEnded) {
+            setFrozenBanner("Your followed tournament has ended. Tap Watch Live to join the new season.");
+          } else {
+            setFrozenBanner(`Live now: ${match.teamA.shortName} vs ${match.teamB.shortName} — staying on your current match.`);
+          }
+          for (const listener of listenersRef.current) {
+            try {
+              listener({
+                type: "match_reset",
+                cycle: match.cycle,
+                tournamentId: match.tournament?.id ?? null,
+                seasonNumber: match.tournament?.seasonNumber ?? null,
+              });
+            } catch {
+              // Ignore subscriber errors during fallback sync
+            }
+          }
+          return;
+        }
+
+        if (!replayRef.current.active && match.lastSeq > p.lastSeq) {
+          const res = await fetch(
+            `/api/matches/${encodeURIComponent(matchId)}/balls?cycle=${p.watchedCycle}&since=${p.lastSeq}`,
+          );
+          if (cancelled || !mountedRef.current || !res.ok) return;
+          const data = (await res.json()) as { balls?: Record<string, unknown>[] };
+          const incoming = (data.balls ?? []).map(normalizeRestBall);
+          if (incoming.length > 0) {
+            let nextPrefs = prefsRef.current;
+            for (const b of incoming) {
+              nextPrefs = recordBallProgress(nextPrefs, { cycle: b.cycle, seq: b.seq });
+            }
+            if (nextPrefs !== prefsRef.current) commitPrefs(nextPrefs);
+            setBalls((prev) => {
+              const seen = new Set(prev.map((b) => b.seq));
+              const fresh = incoming.filter((b) => !seen.has(b.seq)).reverse();
+              return [...fresh, ...prev].slice(0, 80);
+            });
+            for (const b of incoming) {
+              for (const listener of listenersRef.current) {
+                try {
+                  listener({ type: "ball", ...b });
+                } catch {
+                  // Ignore subscriber errors during fallback sync
+                }
+              }
+            }
+          }
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void pollHttp();
+    const timer = setInterval(() => void pollHttp(), 3000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [anchorToLive, clearViewState, commitPrefs, fetchSnapshot, matchId, wsStatus]);
+
   // StrictMode-safe 1 ball/s paced replay ticker (reads replayRef; sibling state updates)
   useEffect(() => {
     stopReplayTimer();

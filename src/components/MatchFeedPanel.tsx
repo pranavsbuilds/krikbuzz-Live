@@ -59,7 +59,9 @@ export function MatchFeedPanel() {
         ? "Reconnecting..."
         : wsStatus === "connecting"
           ? "Connecting..."
-          : "Offline";
+          : error
+            ? "Offline"
+            : "Live (HTTP)";
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>

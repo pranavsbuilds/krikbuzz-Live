@@ -76,14 +76,17 @@ export function LiveNowBanner({ onSelectFeed }: { onSelectFeed?: () => void }) {
     liveMatch.tournament?.seasonLabel ?? null,
     formatRound(liveMatch.tournament?.round, liveMatch.tournament?.slot),
   ].filter(Boolean);
+  const isHttpFallback = wsStatus === "offline" && !error;
   const statusTag =
-    wsStatus === "offline"
+    wsStatus === "offline" && error
       ? "OFFLINE"
       : liveMatch.status === "innings_break"
         ? "BREAK"
         : liveMatch.status === "completed"
           ? "RESULT"
-          : "LIVE NOW";
+          : isHttpFallback
+            ? "LIVE (HTTP)"
+            : "LIVE NOW";
 
   return (
     <button
@@ -97,7 +100,7 @@ export function LiveNowBanner({ onSelectFeed }: { onSelectFeed?: () => void }) {
       <div className="live-now-left">
         <span
           className={
-            liveMatch.status === "live" && wsStatus !== "offline"
+            liveMatch.status === "live" && (!error || wsStatus !== "offline")
               ? "live-pill"
               : "status-pill"
           }
