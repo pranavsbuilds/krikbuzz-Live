@@ -96,6 +96,22 @@ Three branches are running in parallel:
 
 ---
 
+## 3a. Already Merged on Base Branch (`feat/auth-m1` -> `docs/handoffs-and-auth-m1`)
+
+Before you start `feat/live-and-ui`, **`feat/auth-m1` (`M1` Auth + Season-Wide Leaderboard)** has already been merged into `docs/handoffs-and-auth-m1`. Several files in or adjacent to your scope were updated — **do not overwrite or revert these changes**:
+
+| File | Why It Changed | What VM 2 Must Preserve |
+| :--- | :--- | :--- |
+| `src/app/page.tsx` | Mounted `<AuthBar />` inside `.top-bar` | Keep `<AuthBar />` in the header when polishing layout/UI |
+| `src/server/modules/ws/hub.ts` | Extended `WsLeaderboardUpdateMessage` with optional `scope`, `tournamentId`, and `matchLeaderboard` so season and single-match leaderboards update live on over settlement | Preserve these optional fields on `WsLeaderboardUpdateMessage` when adding `tournamentId` to `WsMatchResetMessage` |
+| `src/server/modules/simulator/service.ts` | Updated `lastSettledOver` post-commit block to fetch both `getSeasonLeaderboard` (excluding `"standalone"`) and `getLeaderboard`, broadcasting both in `leaderboard_update` | Keep this `leaderboard_update` broadcast intact when updating `match_reset` |
+| `src/components/PredictionsPanel.tsx` | Added **Season (default)** / **This Match** toggle; Top 10 cap + highlighted `"You"` row (in-place or pinned below `···` if rank > 10); season-aware `match_reset` handling (preserves `seasonState` within same `seasonNumber`, resets on new season, refreshes if previous `seasonNumber` was unknown); standalone fallback routing; and `krikbuzz-auth-change` + `storage` listeners so signing out via `AuthBar` clears cached token & picks immediately | Preserve all of these behaviors when moving `PredictionsPanel.tsx` onto your shared WS provider/hook (do not clear `seasonState` on same-season `match_reset`, and keep the `krikbuzz-auth-change` / `storage` listeners) |
+| `src/server/modules/matches/{types,memory-store,pg-store}.ts` & `src/server/modules/predictions/{service,index}.ts` | Added `getSeasonLeaderboard(matchId, tournamentId)` and updated `GET /api/matches/:id/leaderboard?scope=season\|match` (default `"season"`, Top 10 + `currentUserEntry` via optional Bearer token + `totalPlayers`) | Keep calling `?scope=season` and `?scope=match` with optional `Authorization: Bearer <token>` |
+
+*(Note: `src/server/modules/auth/*`, `src/components/AuthBar.tsx`, `src/lib/auth-validation.ts`, and `src/app/{login,signup,accept-invite,admin}/page.tsx` are also already live on this branch.)*
+
+---
+
 ## 4. Known Live-Mechanism Bugs to Fix (Already Found)
 
 1. **`MatchFeedPanel.tsx` (`ws.onclose`) has NO reconnect logic** (around lines 456–460):
