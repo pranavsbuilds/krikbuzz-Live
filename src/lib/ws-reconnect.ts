@@ -232,3 +232,26 @@ export function groupBallsByOver(balls: ReadonlyArray<FeedBall>): OverGroup[] {
 
   return groups;
 }
+
+export function formatMatchResultBanner(summary: string, isFinal: boolean): string {
+  return isFinal ? `Tournament complete · ${summary}` : `Match finished · ${summary}`;
+}
+
+export function formatMatchResetBanner(opts: {
+  resultBanner: string | null;
+  seasonEnded: boolean;
+  hasQueued: boolean;
+  nextTeams?: { teamA: string; teamB: string } | null;
+}): string | null {
+  const suffix = opts.seasonEnded
+    ? opts.hasQueued
+      ? "Your followed tournament has ended. Feed paused until your queued match goes live."
+      : "Your followed tournament has ended. Tap Watch Live to join the new season."
+    : opts.nextTeams
+      ? opts.hasQueued
+        ? `Live now: ${opts.nextTeams.teamA} vs ${opts.nextTeams.teamB} — waiting for your queued match.`
+        : `Live now: ${opts.nextTeams.teamA} vs ${opts.nextTeams.teamB} — staying on your current match.`
+      : null;
+  const combined = [opts.resultBanner, suffix].filter(Boolean).join(" · ");
+  return combined || null;
+}

@@ -27,6 +27,8 @@ import {
   computeReconnectDelayMs,
   computeReplayScorecard,
   deriveHeaderStatus,
+  formatMatchResetBanner,
+  formatMatchResultBanner,
   isStaleMatchSnapshot,
   type FeedBall,
   type ScorecardSnapshot,
@@ -230,6 +232,7 @@ export function MatchLiveProvider({ matchId = "demo", children }: { matchId?: st
   const [replayTruncatedNotice, setReplayTruncatedNotice] = useState<string | null>(null);
   const [replay, setReplay] = useState<ReplayPlayerState>(INITIAL_REPLAY);
   const replayRef = useRef<ReplayPlayerState>(INITIAL_REPLAY);
+  const frozenResultRef = useRef<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const socketGenRef = useRef(0);
@@ -285,6 +288,7 @@ export function MatchLiveProvider({ matchId = "demo", children }: { matchId?: st
   const clearViewState = useCallback(() => {
     replayReqGenRef.current += 1;
     stopReplayTimer();
+    frozenResultRef.current = null;
     setReplayState(INITIAL_REPLAY);
     setWatchState(null);
     setFrozenBanner(null);
@@ -292,6 +296,14 @@ export function MatchLiveProvider({ matchId = "demo", children }: { matchId?: st
     setReplayTruncatedNotice(null);
     setBalls([]);
   }, [setReplayState, stopReplayTimer]);
+
+  const finishReplayBanner = useCallback((cycle: number) => {
+    const f = seasonRef.current?.fixtures.find((item) => item.cycle === cycle);
+    if (!f?.resultSummary) return;
+    const text = formatMatchResultBanner(f.resultSummary, f.round === "FINAL");
+    frozenResultRef.current = text;
+    setFrozenBanner(text);
+  }, []);
 
   const closeCurrentSocket = useCallback(() => {
     socketGenRef.current += 1;
@@ -443,6 +455,7 @@ export function MatchLiveProvider({ matchId = "demo", children }: { matchId?: st
             scorecard: { ...EMPTY_SCORECARD, target: typeof msg.target === "number" ? msg.target : null },
           });
         } else if (type === "watch_state") {
+          frozenResultRef.current = null;
           setWatchState(msg as unknown as WatchStateCard);
           setFrozenBanner(null);
           setFrozenHeader(null);
@@ -450,9 +463,16 @@ export function MatchLiveProvider({ matchId = "demo", children }: { matchId?: st
           const evtCycle = Number(msg.cycle);
           const isFinal = Boolean(msg.isFinal);
           const summary = String(msg.resultSummary ?? "Match complete");
+          const nextFixtureId =
+            (msg.nextMatchPreview as { fixtureId?: string } | undefined)?.fixtureId ?? null;
+          const willAutoSwitch = Boolean(
+            nextFixtureId && p.queuedFixtureIds.includes(nextFixtureId),
+          );
           if (live && evtCycle === live.cycle) setLiveMatchSync({ ...live, status: "completed" });
-          if (evtCycle === p.watchedCycle && (p.mode === "watch" || isFinal)) {
-            setFrozenBanner(isFinal ? `Tournament complete · ${summary}` : `Match finished · ${summary}`);
+          if (evtCycle === p.watchedCycle && (!willAutoSwitch || isFinal)) {
+            const resultText = formatMatchResultBanner(summary, isFinal);
+            frozenResultRef.current = resultText;
+            setFrozenBanner(resultText);
             setFrozenHeader({
               title: live?.title ?? `Match: ${matchId}`,
               statusLabel: isFinal ? "Season Ended" : "Finished",
@@ -493,20 +513,13 @@ export function MatchLiveProvider({ matchId = "demo", children }: { matchId?: st
           } else if (decision.prefs.watchedCycle !== null) {
             const teamA = msg.teamA as QueueTeamSummary | undefined;
             const teamB = msg.teamB as QueueTeamSummary | undefined;
-            const hasQueued = decision.prefs.queuedFixtureIds.length > 0;
-            if (decision.seasonEnded) {
-              setFrozenBanner(
-                hasQueued
-                  ? "Your followed tournament has ended. Feed paused until your queued match goes live."
-                  : "Your followed tournament has ended. Tap Watch Live to join the new season.",
-              );
-            } else if (teamA && teamB) {
-              setFrozenBanner(
-                hasQueued
-                  ? `Live now: ${teamA.shortName} vs ${teamB.shortName} — waiting for your queued match.`
-                  : `Live now: ${teamA.shortName} vs ${teamB.shortName} — staying on your current match.`,
-              );
-            }
+            const banner = formatMatchResetBanner({
+              resultBanner: frozenResultRef.current,
+              seasonEnded: decision.seasonEnded,
+              hasQueued: decision.prefs.queuedFixtureIds.length > 0,
+              nextTeams: teamA && teamB ? { teamA: teamA.shortName, teamB: teamB.shortName } : null,
+            });
+            if (banner) setFrozenBanner(banner);
             if (live) {
               setFrozenHeader((prev) => prev ?? {
                 title: live.title,
@@ -611,6 +624,7 @@ export function MatchLiveProvider({ matchId = "demo", children }: { matchId?: st
       if (typeof navigator !== "undefined" && navigator.onLine === false) return;
       inFlight = true;
       try {
+        const prevLive = liveMatchRef.current;
         const snap = await fetchSnapshot();
         const match = snap.match;
         if (cancelled || !mountedRef.current || !match) return;
@@ -629,21 +643,32 @@ export function MatchLiveProvider({ matchId = "demo", children }: { matchId?: st
             lastSeq: match.lastSeq,
           });
           commitPrefs(decision.prefs);
-          const hasQueued = decision.prefs.queuedFixtureIds.length > 0;
           if (decision.switched) {
             clearViewState();
-          } else if (decision.seasonEnded) {
-            setFrozenBanner(
-              hasQueued
-                ? "Your followed tournament has ended. Feed paused until your queued match goes live."
-                : "Your followed tournament has ended. Tap Watch Live to join the new season.",
-            );
           } else {
-            setFrozenBanner(
-              hasQueued
-                ? `Live now: ${match.teamA.shortName} vs ${match.teamB.shortName} — waiting for your queued match.`
-                : `Live now: ${match.teamA.shortName} vs ${match.teamB.shortName} — staying on your current match.`,
-            );
+            if (!frozenResultRef.current) {
+              const ended = snap.season?.fixtures.find(
+                (f) => f.cycle === p.watchedCycle || (p.watchedFixtureId !== null && f.id === p.watchedFixtureId),
+              );
+              if (ended?.resultSummary) {
+                frozenResultRef.current = formatMatchResultBanner(ended.resultSummary, ended.round === "FINAL");
+              }
+            }
+            const banner = formatMatchResetBanner({
+              resultBanner: frozenResultRef.current,
+              seasonEnded: decision.seasonEnded,
+              hasQueued: decision.prefs.queuedFixtureIds.length > 0,
+              nextTeams: { teamA: match.teamA.shortName, teamB: match.teamB.shortName },
+            });
+            if (banner) setFrozenBanner(banner);
+            if (prevLive && prevLive.cycle === p.watchedCycle) {
+              setFrozenHeader((prev) => prev ?? {
+                title: prevLive.title,
+                statusLabel: decision.seasonEnded ? "Season Ended" : "Finished",
+                isLiveBadge: false,
+                scorecard: prevLive.scorecard,
+              });
+            }
           }
           for (const listener of listenersRef.current) {
             try {
@@ -719,10 +744,13 @@ export function MatchLiveProvider({ matchId = "demo", children }: { matchId?: st
       const stillPlaying = nextIdx < current.queue.length;
       setBalls((existing) => (existing.some((b) => b.seq === nextBall.seq) ? existing : [nextBall, ...existing].slice(0, 120)));
       setReplayState({ ...current, index: nextIdx, playing: stillPlaying });
-      if (!stillPlaying) stopReplayTimer();
+      if (!stillPlaying) {
+        stopReplayTimer();
+        finishReplayBanner(current.cycle);
+      }
     }, 1000);
     return () => stopReplayTimer();
-  }, [replay.active, replay.playing, setReplayState, stopReplayTimer]);
+  }, [finishReplayBanner, replay.active, replay.playing, setReplayState, stopReplayTimer]);
 
   const switchToLive = useCallback(
     async (followSeason: boolean) => {
@@ -804,6 +832,7 @@ export function MatchLiveProvider({ matchId = "demo", children }: { matchId?: st
           return;
         }
         setReplayTruncatedNotice(null);
+        frozenResultRef.current = null;
         setFrozenBanner(null);
         setFrozenHeader(null);
         setBalls([]);
@@ -849,7 +878,8 @@ export function MatchLiveProvider({ matchId = "demo", children }: { matchId?: st
       return [...remaining.filter((b) => !seen.has(b.seq)), ...existing].slice(0, 120);
     });
     setReplayState({ ...current, playing: false, index: current.queue.length });
-  }, [setReplayState, stopReplayTimer]);
+    finishReplayBanner(current.cycle);
+  }, [finishReplayBanner, setReplayState, stopReplayTimer]);
 
   const { displayScorecard, headerState } = useMemo<{ displayScorecard: ScorecardSnapshot; headerState: LiveHeaderState }>(() => {
     if (replay.active) {

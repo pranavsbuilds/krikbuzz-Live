@@ -13,6 +13,8 @@ import {
   computeReconnectDelayMs,
   computeReplayScorecard,
   deriveHeaderStatus,
+  formatMatchResetBanner,
+  formatMatchResultBanner,
   groupBallsByOver,
   isStaleMatchSnapshot,
   matchPhaseRank,
@@ -277,5 +279,40 @@ describe("M2: ws-reconnect helpers", () => {
       legalBalls: 2,
     });
     expect(grouped[1].balls.map((b) => b.seq)).toEqual([3, 2, 1]);
+  });
+
+  it("preserves match result summary across match_reset and season rollover banners", () => {
+    const matchResult = formatMatchResultBanner("RR won by 1 run", false);
+    expect(matchResult).toBe("Match finished · RR won by 1 run");
+
+    expect(
+      formatMatchResetBanner({
+        resultBanner: matchResult,
+        seasonEnded: false,
+        hasQueued: false,
+        nextTeams: { teamA: "PBKS", teamB: "DC" },
+      }),
+    ).toBe(
+      "Match finished · RR won by 1 run · Live now: PBKS vs DC — staying on your current match.",
+    );
+
+    expect(
+      formatMatchResetBanner({
+        resultBanner: formatMatchResultBanner("CSK won by 4 wickets", true),
+        seasonEnded: true,
+        hasQueued: true,
+      }),
+    ).toBe(
+      "Tournament complete · CSK won by 4 wickets · Your followed tournament has ended. Feed paused until your queued match goes live.",
+    );
+
+    expect(
+      formatMatchResetBanner({
+        resultBanner: null,
+        seasonEnded: false,
+        hasQueued: true,
+        nextTeams: { teamA: "MI", teamB: "RCB" },
+      }),
+    ).toBe("Live now: MI vs RCB — waiting for your queued match.");
   });
 });
