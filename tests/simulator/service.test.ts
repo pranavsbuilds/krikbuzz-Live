@@ -128,6 +128,7 @@ describe("BS-M7: SimulatorService", () => {
     expect(events[resetIdx]).toMatchObject({
       type: "match_reset",
       cycle: 2,
+      tournamentId: "ipl-2027-s2",
       seasonNumber: 2,
       round: "QF",
       slot: 1,
@@ -139,6 +140,38 @@ describe("BS-M7: SimulatorService", () => {
       innings: 1,
     });
 
+    await service.flushCommentary();
+  });
+
+  it("emits tournamentId: null on standalone match_reset fallback", async () => {
+    const store = new MemoryMatchStore();
+    await seedDemoMatch(store);
+    const match = (await store.getMatch(DEMO_MATCH_ID))!;
+    match.status = "completed";
+    match.engineState = { ...match.engineState, phase: "completed" };
+    match.tournamentId = null;
+    match.fixtureId = null;
+    match.nextFixturePreview = null;
+    await store.upsertMatch(match);
+
+    const events: WsMatchEvent[] = [];
+    const service = new SimulatorService({
+      store,
+      broadcast: (_matchId, evt) => events.push(evt),
+      commentaryGenerator: async () => ({ commentary: "Tick", source: "fallback" }),
+      defaultPreOverPauseTicks: 0,
+    });
+
+    const result = await service.stepMatch(DEMO_MATCH_ID, "dot");
+    expect(result.balls).toHaveLength(0);
+    expect(result.events).toHaveLength(1);
+    expect(result.events[0]).toMatchObject({
+      type: "match_reset",
+      cycle: match.cycle + 1,
+      tournamentId: null,
+      fixtureId: null,
+      seasonNumber: null,
+    });
     await service.flushCommentary();
   });
 

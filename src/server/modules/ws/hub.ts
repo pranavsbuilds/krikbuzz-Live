@@ -90,6 +90,7 @@ export interface WsMatchResetMessage {
   type: "match_reset";
   matchId: string;
   cycle: number;
+  tournamentId: string | null;
   fixtureId: string | null;
   round: TournamentRound | null;
   slot: number | null;
@@ -264,20 +265,31 @@ export interface MatchWsHubOptions {
   store?: WsHubStore;
   onActivity?: (matchId: string) => void;
   maxReplayBalls?: number;
+  /** Interval in ms for WS ping/pong dead-socket cleanup (0 disables). Defaults to 30000. */
+  heartbeatIntervalMs?: number;
 }
 
 export class MatchWsHub {
   private wss: WebSocketServer | null = null;
   private liveClients = new Map<string, Set<WebSocket>>();
   private replayingClients = new Map<string, Set<ReplayEntry>>();
+  private aliveMap = new WeakMap<WebSocket, boolean>();
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private store?: WsHubStore;
   private onActivity?: (matchId: string) => void;
   private readonly maxReplayBalls: number;
+  private readonly heartbeatIntervalMs: number;
 
   constructor(options?: MatchWsHubOptions) {
     this.store = options?.store;
     this.onActivity = options?.onActivity;
     this.maxReplayBalls = resolveMaxReplayBalls(options?.maxReplayBalls);
+    this.heartbeatIntervalMs =
+      options?.heartbeatIntervalMs !== undefined &&
+      Number.isFinite(options.heartbeatIntervalMs) &&
+      options.heartbeatIntervalMs >= 0
+        ? Math.floor(options.heartbeatIntervalMs)
+        : 30_000;
   }
 
   setStore(store: WsHubStore): void {
@@ -295,7 +307,31 @@ export class MatchWsHub {
     const wss = new WebSocketServer({ server, path: "/ws" });
     this.wss = wss;
 
+    if (this.heartbeatIntervalMs > 0) {
+      this.stopHeartbeat();
+      this.heartbeatTimer = setInterval(() => {
+        for (const client of wss.clients) {
+          if (this.aliveMap.get(client) === false) {
+            client.terminate();
+            continue;
+          }
+          this.aliveMap.set(client, false);
+          if (client.readyState === WebSocket.OPEN) {
+            client.ping();
+          }
+        }
+      }, this.heartbeatIntervalMs);
+      this.heartbeatTimer.unref?.();
+    }
+
+    wss.on("close", () => this.stopHeartbeat());
+
     wss.on("connection", (socket, req) => {
+      this.aliveMap.set(socket, true);
+      socket.on("pong", () => {
+        this.aliveMap.set(socket, true);
+      });
+
       const url = new URL(req.url ?? "/ws", "http://localhost");
       const matchId = url.searchParams.get("matchId")?.trim() || "demo";
       const sinceParam = url.searchParams.get("since");
@@ -556,7 +592,15 @@ export class MatchWsHub {
     }
   }
 
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
+  }
+
   async close(): Promise<void> {
+    this.stopHeartbeat();
     if (!this.wss) return;
     for (const client of this.wss.clients) {
       client.close();

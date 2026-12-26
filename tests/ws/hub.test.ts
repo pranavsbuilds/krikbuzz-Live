@@ -481,4 +481,36 @@ describe("M2: Live-only default, MAX_REPLAY_BALLS cap, and 4-case cycle-scoped r
       await new Promise<void>((r) => server.close(() => r()));
     }
   });
+
+  it("cleans up unresponsive sockets via heartbeat ping/pong", async () => {
+    const store = new MemoryMatchStore();
+    await seedDemoMatch(store);
+
+    const server = http.createServer();
+    const hub = new MatchWsHub({ store, heartbeatIntervalMs: 40 });
+    hub.attach(server);
+    await new Promise<void>((r) => server.listen(0, r));
+    const { port } = server.address() as AddressInfo;
+
+    try {
+      // Healthy client responds to ping automatically (ws default autoPong=true)
+      const healthy = await connectWs(`ws://127.0.0.1:${port}/ws?matchId=demo`);
+      await waitForCount(healthy.messages, 1);
+
+      // Unresponsive client disables autoPong so server terminates it on missed heartbeat
+      const staleClosed = new Promise<void>((resolve) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?matchId=demo`, {
+          autoPong: false,
+        });
+        ws.once("close", () => resolve());
+      });
+
+      await staleClosed;
+      expect(healthy.ws.readyState).toBe(WebSocket.OPEN);
+      healthy.ws.close();
+    } finally {
+      await hub.close();
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
 });
