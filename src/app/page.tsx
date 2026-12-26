@@ -1,12 +1,10 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import { AuthBar } from "@/components/AuthBar";
 import { LiveNowBanner } from "@/components/LiveNowBanner";
-import {
-  MatchFeedPanel,
-  type LiveHeaderState,
-} from "@/components/MatchFeedPanel";
+import { MatchFeedPanel } from "@/components/MatchFeedPanel";
+import { MatchLiveProvider, useMatchLive } from "@/components/MatchLiveProvider";
 import { PredictionsPanel } from "@/components/PredictionsPanel";
 
 type TabId = "feed" | "predict" | "chat" | "ask";
@@ -18,34 +16,13 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "ask", label: "Ask AI" },
 ];
 
-const INITIAL_HEADER: LiveHeaderState = {
-  title: "Match: demo",
-  statusLabel: "Connecting",
-  isLiveBadge: false,
-  scorecard: {
-    runs: 0,
-    wickets: 0,
-    legalBalls: 0,
-    overs: "0.0",
-    runRate: 0,
-    target: null,
-  },
-};
-
-export default function HomePage() {
+function MatchCentreShell() {
   const [activeTab, setActiveTab] = useState<TabId>("feed");
-  const [header, setHeader] = useState<LiveHeaderState>(INITIAL_HEADER);
-
-  const handleHeaderUpdate = useCallback((next: LiveHeaderState) => {
-    setHeader(next);
-  }, []);
+  const { matchId, liveMatch, displayScorecard, headerState } = useMatchLive();
 
   return (
     <div className="app-shell">
-      <header
-        className="top-bar"
-        style={{ gap: "0.5rem", flexWrap: "wrap" }}
-      >
+      <header className="top-bar" style={{ gap: "0.5rem", flexWrap: "wrap" }}>
         <div className="brand">
           <span>Krikbuzz Live</span>
         </div>
@@ -60,30 +37,30 @@ export default function HomePage() {
         >
           <AuthBar />
           <span
-            className={header.isLiveBadge ? "live-pill" : "status-pill"}
-            aria-label={`Match status: ${header.statusLabel}`}
+            className={headerState.isLiveBadge ? "live-pill" : "status-pill"}
+            aria-label={`Match status: ${headerState.statusLabel}`}
           >
-            {header.statusLabel}
+            {headerState.statusLabel}
           </span>
         </div>
       </header>
 
-      <LiveNowBanner matchId="demo" />
+      <LiveNowBanner />
 
       <main className="main-content" aria-live="polite">
         <section className="card" aria-label="Match scoreboard">
           <div className="score-row">
             <div>
-              <p className="muted">{header.title}</p>
+              <p className="muted">{headerState.title}</p>
               <p className="score-value">
-                {header.scorecard.runs}/{header.scorecard.wickets}
+                {displayScorecard.runs}/{displayScorecard.wickets}
               </p>
             </div>
             <div style={{ textAlign: "right" }}>
-              <p className="muted">Overs: {header.scorecard.overs}</p>
-              <p className="muted">CRR: {header.scorecard.runRate.toFixed(2)}</p>
-              {header.scorecard.target !== null && (
-                <p className="muted">Target: {header.scorecard.target}</p>
+              <p className="muted">Overs: {displayScorecard.overs}</p>
+              <p className="muted">CRR: {displayScorecard.runRate.toFixed(2)}</p>
+              {displayScorecard.target !== null && (
+                <p className="muted">Target: {displayScorecard.target}</p>
               )}
             </div>
           </div>
@@ -94,10 +71,13 @@ export default function HomePage() {
           role="tabpanel"
           aria-label={TABS.find((t) => t.id === activeTab)?.label}
         >
-          {activeTab === "feed" && (
-            <MatchFeedPanel matchId="demo" onHeaderUpdate={handleHeaderUpdate} />
+          {activeTab === "feed" && <MatchFeedPanel />}
+          {activeTab === "predict" && (
+            <PredictionsPanel
+              matchId={matchId}
+              oversPerInnings={liveMatch?.oversPerInnings}
+            />
           )}
-          {activeTab === "predict" && <PredictionsPanel matchId="demo" oversPerInnings={5} />}
           {activeTab === "chat" && (
             <div>
               <h2 style={{ fontSize: "1rem", marginBottom: "0.35rem" }}>Fan Chat</h2>
@@ -132,5 +112,13 @@ export default function HomePage() {
         ))}
       </nav>
     </div>
+  );
+}
+
+export default function HomePage() {
+  return (
+    <MatchLiveProvider matchId="demo">
+      <MatchCentreShell />
+    </MatchLiveProvider>
   );
 }

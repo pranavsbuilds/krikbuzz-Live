@@ -75,10 +75,10 @@
   - `src/app/page.tsx`: wrap in `MatchLiveProvider`, preserve `<AuthBar />` inside `.top-bar`, remove hardcoded `oversPerInnings={5}`, keep `"ask"` tab placeholder cleanly isolated for `<AskMatchPanel />`.
 
 - **Gate ✅:**
-  - [ ] Zero duplicate `new WebSocket(` calls in `LiveNowBanner.tsx`, `MatchFeedPanel.tsx`, or `PredictionsPanel.tsx`.
-  - [ ] Zero hardcoded `ipl-2027-s` synthesis in `MatchFeedPanel.tsx` and zero hardcoded `oversPerInnings={5}` in `src/app/page.tsx`.
-  - [ ] `npm test`, `npm run typecheck`, `npm run lint` all pass with zero failures.
-  - [ ] Focused commit referencing M3 created.
+  - [x] Zero duplicate `new WebSocket(` calls in `LiveNowBanner.tsx`, `MatchFeedPanel.tsx`, or `PredictionsPanel.tsx`.
+  - [x] Zero hardcoded `ipl-2027-s` synthesis in `MatchFeedPanel.tsx` and zero hardcoded `oversPerInnings={5}` in `src/app/page.tsx`.
+  - [x] `npm test`, `npm run typecheck`, `npm run lint` all pass with zero failures (25 files, 140 tests passed).
+  - [x] Focused commit referencing M3 created.
 
 ---
 
@@ -115,8 +115,8 @@
 | :- | :--- | :--- | :--- | :--- | :--- |
 | M1 | Server WS Contract & Heartbeat | ✅ Done | Gemini Helium (High) | — | `hub.ts`, `service.ts`, `service.test.ts`, `hub.test.ts` |
 | M2 | Reconnect Helpers & `MatchLiveProvider` | ✅ Done | Gemini Helium (Extra High) | `ws-reconnect.ts`, `MatchLiveProvider.tsx`, `ws-reconnect.test.ts` | — |
-| M3 | Rewire Components & Preserve Auth M1 | ⏳ Next | Gemini Helium (High) | — | `LiveNowBanner.tsx`, `MatchFeedPanel.tsx`, `PredictionsPanel.tsx`, `page.tsx` |
-| M4 | Integration Gate, Log #008 & Checkpoint Push | — | Gemini Hydrogen (High) | `008-duplicate-ws-and-reconnect-bugs.md` | `docs/problem_faced/README.md` |
+| M3 | Rewire Components & Preserve Auth M1 | ✅ Done | Gemini Helium (High) | — | `LiveNowBanner.tsx`, `MatchFeedPanel.tsx`, `PredictionsPanel.tsx`, `page.tsx` |
+| M4 | Integration Gate, Log #008 & Checkpoint Push | ⏳ Next | Gemini Hydrogen (High) | `008-duplicate-ws-and-reconnect-bugs.md` | `docs/problem_faced/README.md` |
 
 ---
 
