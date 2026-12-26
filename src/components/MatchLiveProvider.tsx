@@ -479,10 +479,17 @@ export function MatchLiveProvider({ matchId = "demo", children }: { matchId?: st
           });
           commitPrefs(decision.prefs);
 
+          const nextLive = buildResetMatch(
+            live,
+            msg,
+            matchId,
+            nextCycle,
+            nextTournamentId,
+            nextFixtureId,
+            Math.max(live?.lastSeq ?? 0, decision.prefs.lastSeq),
+          );
           if (decision.switched) {
             clearViewState();
-            const nextLive = buildResetMatch(live, msg, matchId, nextCycle, nextTournamentId, nextFixtureId, decision.prefs.lastSeq);
-            if (nextLive) setLiveMatchSync(nextLive);
           } else if (decision.prefs.watchedCycle !== null) {
             const teamA = msg.teamA as QueueTeamSummary | undefined;
             const teamB = msg.teamB as QueueTeamSummary | undefined;
@@ -500,6 +507,7 @@ export function MatchLiveProvider({ matchId = "demo", children }: { matchId?: st
               });
             }
           }
+          if (nextLive) setLiveMatchSync(nextLive);
           void fetchSnapshot();
         } else if (type === "replay_truncated") {
           const skippedToSeq = Number(msg.skippedToSeq);
@@ -695,10 +703,19 @@ export function MatchLiveProvider({ matchId = "demo", children }: { matchId?: st
 
   const watchFixture = useCallback(
     (fixture: QueueFixture) => {
-      if (fixture.status === "live" && fixture.cycle !== null) void watchLive();
-      else if (fixture.status === "completed" && fixture.cycle !== null) void startReplay(fixture.cycle, 0);
+      if (fixture.status === "live" && fixture.cycle !== null) {
+        const alreadyLive =
+          prefsRef.current.watchedCycle === fixture.cycle &&
+          !replayRef.current.active &&
+          !watchState &&
+          !frozenBanner;
+        if (alreadyLive) return;
+        void watchLive();
+      } else if (fixture.status === "completed" && fixture.cycle !== null) {
+        void startReplay(fixture.cycle, 0);
+      }
     },
-    [startReplay, watchLive],
+    [frozenBanner, startReplay, watchLive, watchState],
   );
 
   const toggleReplayPlaying = useCallback(() => {

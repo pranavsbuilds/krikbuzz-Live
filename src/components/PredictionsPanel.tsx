@@ -178,15 +178,18 @@ export function PredictionsPanel({
   }, [matchId, token]);
 
   const refreshData = useCallback(async () => {
+    const requestedToken = token;
     try {
-      const authHeaders: HeadersInit | undefined = token ? { Authorization: `Bearer ${token}` } : undefined;
+      const authHeaders: HeadersInit | undefined = requestedToken ? { Authorization: `Bearer ${requestedToken}` } : undefined;
       const [seasonLbRes, matchLbRes] = await Promise.all([
         fetch(`/api/matches/${matchId}/leaderboard?scope=season`, { headers: authHeaders }),
         fetch(`/api/matches/${matchId}/leaderboard?scope=match`, { headers: authHeaders }),
       ]);
+      if (tokenRef.current !== requestedToken) return;
 
       if (seasonLbRes.ok) {
         const lbData = await seasonLbRes.json();
+        if (tokenRef.current !== requestedToken) return;
         hasTournamentRef.current = lbData.scope === "season";
         const top10 = (lbData.leaderboard ?? []) as LeaderboardEntry[];
         setSeasonState({
@@ -197,6 +200,7 @@ export function PredictionsPanel({
       }
       if (matchLbRes.ok) {
         const lbData = await matchLbRes.json();
+        if (tokenRef.current !== requestedToken) return;
         const top10 = (lbData.leaderboard ?? []) as LeaderboardEntry[];
         setMatchState({
           top10,
@@ -206,7 +210,9 @@ export function PredictionsPanel({
       }
       await fetchUserPredictions();
     } catch {
-      setNotice("Could not load prediction data. Retrying on next live event.");
+      if (tokenRef.current === requestedToken) {
+        setNotice("Could not load prediction data. Retrying on next live event.");
+      }
     } finally {
       setLoading(false);
     }
@@ -303,17 +309,27 @@ export function PredictionsPanel({
           },
     }));
 
+    const requestedToken = token;
+    const requestedCycle = activeCycleRef.current;
+    const requestedInnings = innings;
+    const isStale = () =>
+      tokenRef.current !== requestedToken ||
+      (requestedCycle !== null && activeCycleRef.current !== requestedCycle);
+
     const prevChain = queueRef.current.get(key) ?? Promise.resolve();
     const nextChain = prevChain
       .then(async () => {
+        if (isStale()) return;
         const method = persistedRef.current[key] ? "PUT" : "POST";
         const res = await fetch(`/api/matches/${matchId}/predictions`, {
           method,
-          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ innings, over, bucket }),
+          headers: { Authorization: `Bearer ${requestedToken}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ innings: requestedInnings, over, bucket }),
         });
+        if (isStale()) return;
         if (!res.ok) {
           const errBody = await res.json().catch(() => ({ error: "Request failed" }));
+          if (isStale()) return;
           setNotice(errBody.error ?? `Over ${over} is locked.`);
           if (res.status === 409) setStartedOvers((prev) => ({ ...prev, [key]: true }));
           setPredictions((prev) => {
@@ -325,11 +341,14 @@ export function PredictionsPanel({
           return;
         }
         const data = await res.json();
+        if (isStale()) return;
         persistedRef.current = { ...persistedRef.current, [key]: true };
         setPersistedKeys((prev) => ({ ...prev, [key]: true }));
         setPredictions((prev) => ({ ...prev, [key]: data.prediction }));
       })
-      .catch(() => setNotice("Network error while saving prediction."));
+      .catch(() => {
+        if (!isStale()) setNotice("Network error while saving prediction.");
+      });
 
     queueRef.current.set(key, nextChain);
   };
