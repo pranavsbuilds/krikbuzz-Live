@@ -1,0 +1,152 @@
+import type { WatchPrefs } from "./watch-prefs.js";
+
+export interface ScorecardSnapshot {
+  runs: number;
+  wickets: number;
+  legalBalls: number;
+  overs: string;
+  runRate: number;
+  target: number | null;
+}
+
+export interface FeedBall {
+  seq: number;
+  cycle: number;
+  innings: 1 | 2;
+  overNum: number;
+  ballInOver: number;
+  isLegal: boolean;
+  runsOffBat: number;
+  extrasType: "wide" | "no_ball" | null;
+  extrasRuns: number;
+  totalRuns: number;
+  isWicket: boolean;
+  dismissalType: string | null;
+  batter: { id: string; name: string };
+  bowler: { id: string; name: string };
+  commentary: string | null;
+  commentarySrc: "llm" | "fallback" | null;
+  scorecard?: ScorecardSnapshot;
+}
+
+export type WsConnectionStatus =
+  | "connecting"
+  | "open"
+  | "reconnecting"
+  | "offline";
+
+export const EMPTY_SCORECARD: ScorecardSnapshot = {
+  runs: 0,
+  wickets: 0,
+  legalBalls: 0,
+  overs: "0.0",
+  runRate: 0,
+  target: null,
+};
+
+export const BACKOFF_STEPS_MS = [1000, 2000, 4000, 8000, 15000] as const;
+export const MAX_RECONNECT_DELAY_MS = 15000;
+
+/**
+ * Exponential backoff (1s -> 2s -> 4s -> 8s -> 15s) with +/-20% jitter,
+ * strictly capped at 15,000 ms to avoid reconnect bursts on Render Free.
+ */
+export function computeReconnectDelayMs(
+  attempt: number,
+  rng: () => number = Math.random,
+): number {
+  const safeAttempt = Number.isFinite(attempt) ? Math.max(0, Math.floor(attempt)) : 0;
+  const stepIdx = Math.min(safeAttempt, BACKOFF_STEPS_MS.length - 1);
+  const base = BACKOFF_STEPS_MS[stepIdx];
+  const rawSample = rng();
+  const sample = Number.isFinite(rawSample) ? Math.min(1, Math.max(0, rawSample)) : 0.5;
+  const jitterFactor = 0.8 + sample * 0.4;
+  return Math.min(MAX_RECONNECT_DELAY_MS, Math.round(base * jitterFactor));
+}
+
+export function deriveHeaderStatus(
+  status: string | undefined,
+  isReplaying: boolean,
+): { statusLabel: string; isLiveBadge: boolean } {
+  if (isReplaying) {
+    return { statusLabel: "Replay 1/s", isLiveBadge: false };
+  }
+  switch (status) {
+    case "live":
+      return { statusLabel: "Live", isLiveBadge: true };
+    case "innings_break":
+      return { statusLabel: "Innings Break", isLiveBadge: false };
+    case "completed":
+      return { statusLabel: "Finished", isLiveBadge: false };
+    default:
+      return { statusLabel: "Connecting", isLiveBadge: false };
+  }
+}
+
+/**
+ * Builds query parameters for `/ws`.
+ * Brand-new visitors omit both `cycle` and `since` so the server subscribes live-only
+ * (never sends unscoped `?since=0`). Returning fans resume within their watched cycle.
+ */
+export function buildWsQueryParams(
+  matchId: string,
+  prefs: Pick<WatchPrefs, "watchedCycle" | "lastSeq">,
+): URLSearchParams {
+  const params = new URLSearchParams({ matchId });
+  if (prefs.watchedCycle !== null) {
+    params.set("cycle", String(prefs.watchedCycle));
+    params.set("since", String(Math.max(0, prefs.lastSeq)));
+  }
+  return params;
+}
+
+/**
+ * Derives the running scoreboard for the replayed match's current innings
+ * across the first `uptoIndex` deliveries in `queue`.
+ */
+export function computeReplayScorecard(
+  queue: ReadonlyArray<
+    Pick<FeedBall, "innings" | "totalRuns" | "isWicket" | "isLegal">
+  >,
+  uptoIndex: number,
+): ScorecardSnapshot {
+  if (queue.length === 0 || !Number.isFinite(uptoIndex) || uptoIndex <= 0) {
+    return EMPTY_SCORECARD;
+  }
+
+  const end = Math.min(queue.length, Math.floor(uptoIndex));
+  const activeInnings = queue[end - 1].innings;
+
+  let hasInnings1 = false;
+  let innings1Runs = 0;
+  let runs = 0;
+  let wickets = 0;
+  let legalBalls = 0;
+
+  for (let i = 0; i < end; i += 1) {
+    const ball = queue[i];
+    if (ball.innings === 1) {
+      hasInnings1 = true;
+      innings1Runs += ball.totalRuns;
+    }
+    if (ball.innings === activeInnings) {
+      runs += ball.totalRuns;
+      if (ball.isWicket) wickets += 1;
+      if (ball.isLegal) legalBalls += 1;
+    }
+  }
+
+  const overs = `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
+  const runRate =
+    legalBalls === 0 ? 0 : Number(((runs * 6) / legalBalls).toFixed(2));
+  const target = activeInnings === 2 && hasInnings1 ? innings1Runs + 1 : null;
+
+  return {
+    runs,
+    wickets,
+    legalBalls,
+    overs,
+    runRate,
+    target,
+  };
+}

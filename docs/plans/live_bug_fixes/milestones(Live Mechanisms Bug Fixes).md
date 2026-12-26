@@ -48,10 +48,10 @@
   - Write unit tests covering backoff cap/jitter, status mapping, fresh vs. returning WS params, and replay running scorecard calculation.
 
 - **Gate ✅:**
-  - [ ] `npm test -- tests/ui/ws-reconnect.test.ts tests/ui/watch-prefs.test.ts` passes.
-  - [ ] `npm run typecheck` passes with zero errors.
-  - [ ] `npm run lint` passes with zero errors.
-  - [ ] Focused commit referencing M2 created.
+  - [x] `npm test -- tests/ui/ws-reconnect.test.ts tests/ui/watch-prefs.test.ts` passes (2 files, 9 tests passed).
+  - [x] `npm run typecheck` passes with zero errors.
+  - [x] `npm run lint` passes with zero errors.
+  - [x] Focused commit referencing M2 created.
 
 ---
 
@@ -114,8 +114,8 @@
 | # | Milestone | Status | Model | New Files | Modified Files |
 | :- | :--- | :--- | :--- | :--- | :--- |
 | M1 | Server WS Contract & Heartbeat | ✅ Done | Gemini Helium (High) | — | `hub.ts`, `service.ts`, `service.test.ts`, `hub.test.ts` |
-| M2 | Reconnect Helpers & `MatchLiveProvider` | ⏳ Next | Gemini Helium (Extra High) | `ws-reconnect.ts`, `MatchLiveProvider.tsx`, `ws-reconnect.test.ts` | — |
-| M3 | Rewire Components & Preserve Auth M1 | — | Gemini Helium (High) | — | `LiveNowBanner.tsx`, `MatchFeedPanel.tsx`, `PredictionsPanel.tsx`, `page.tsx` |
+| M2 | Reconnect Helpers & `MatchLiveProvider` | ✅ Done | Gemini Helium (Extra High) | `ws-reconnect.ts`, `MatchLiveProvider.tsx`, `ws-reconnect.test.ts` | — |
+| M3 | Rewire Components & Preserve Auth M1 | ⏳ Next | Gemini Helium (High) | — | `LiveNowBanner.tsx`, `MatchFeedPanel.tsx`, `PredictionsPanel.tsx`, `page.tsx` |
 | M4 | Integration Gate, Log #008 & Checkpoint Push | — | Gemini Hydrogen (High) | `008-duplicate-ws-and-reconnect-bugs.md` | `docs/problem_faced/README.md` |
 
 ---
