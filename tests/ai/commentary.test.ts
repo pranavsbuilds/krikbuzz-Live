@@ -99,6 +99,29 @@ describe("BS-M5: grounded fallback templates", () => {
     }
   });
 
+  it("omits redundant over prefixes and routine score tags while keeping wicket scores and neutral run-out phrasing", () => {
+    for (const runs of [0, 1, 2, 3, 4, 6]) {
+      const line = buildFallbackCommentary({
+        ...sampleBall,
+        runsOffBat: runs,
+        totalRuns: runs,
+      });
+      expect(line.startsWith(sampleBall.overLabel)).toBe(false);
+      expect(line.endsWith(`(${sampleBall.scoreRuns}/${sampleBall.scoreWickets}).`)).toBe(false);
+    }
+
+    const runOut = buildFallbackCommentary({
+      ...sampleBall,
+      runsOffBat: 0,
+      totalRuns: 0,
+      isWicket: true,
+      dismissalType: "run_out",
+    });
+    expect(runOut.startsWith(sampleBall.overLabel)).toBe(false);
+    expect(runOut).not.toMatch(/strikes/i);
+    expect(runOut).toContain("(18/0)");
+  });
+
   it("rotates variants deterministically by seq and reacts to streaks", () => {
     const v0 = buildFallbackCommentary({ ...sampleBall, seq: 0, runsOffBat: 0, totalRuns: 0 });
     const v1 = buildFallbackCommentary({ ...sampleBall, seq: 1, runsOffBat: 0, totalRuns: 0 });
@@ -162,11 +185,27 @@ describe("M6 commentary helpers: outcomeKey, parseAiOutcomes, cleanLine, lineIsG
     expect(cleanLine("unanswerable")).toBeNull();
     expect(cleanLine("a".repeat(201))).toBeNull();
     expect(cleanLine(Array.from({ length: 31 }, () => "word").join(" "))).toBeNull();
+    expect(cleanLine("Huge SIX! 🔥")).toBeNull();
   });
 
-  it("allows numbers from ball (incl. score) and previousBalls, blocks invented numbers", () => {
+  it("allows numbers from ball (incl. score) and previousBalls, blocks invented numbers, seq leaks, units, and milestones", () => {
     expect(lineIsGrounded("FOUR! Kohli moves the score to 18/0.", sampleBall)).toBe(true);
     expect(lineIsGrounded("That was 150 kmph off Bumrah!", sampleBall)).toBe(false);
+
+    // Internal seq IDs must never authorize hallucinated stats
+    const highSeqBall: BallCommentaryInput = { ...sampleBall, seq: 150 };
+    expect(lineIsGrounded("Kohli blasts 150 runs!", highSeqBall)).toBe(false);
+    expect(lineIsGrounded("A 150 kmph thunderbolt!", highSeqBall)).toBe(false);
+
+    // Speed/distance units are blocked even if the number matches scoreRuns
+    expect(lineIsGrounded("A huge 18m six!", sampleBall)).toBe(false);
+    expect(lineIsGrounded("An 18 kmph slower ball!", sampleBall)).toBe(false);
+
+    // Unsupported milestone claims without digits are blocked
+    expect(lineIsGrounded("Kishan departs at fifty!", sampleBall)).toBe(false);
+    expect(lineIsGrounded("Brings up his century in style.", sampleBall)).toBe(false);
+    expect(lineIsGrounded("That is a maiden over.", sampleBall)).toBe(false);
+    expect(lineIsGrounded("He completes a hat-trick!", sampleBall)).toBe(false);
 
     const prev: BallCommentaryInput = { ...sampleBall, seq: 0, runsOffBat: 5, totalRuns: 5 };
     expect(lineIsGrounded("After the 5 last ball, FOUR!", sampleBall, [prev])).toBe(true);
@@ -335,7 +374,7 @@ describe("BS-M5 / M6: createCommentaryGenerator", () => {
     await gen({ ...sampleBall, seq: 1, runsOffBat: 0, totalRuns: 0 });
     const res = await gen({ ...sampleBall, seq: 2, runsOffBat: 4, totalRuns: 4 });
     expect(res).toEqual({
-      commentary: "Crisp drive by Kohli for four (18/0)!",
+      commentary: "Crisp drive by Kohli for four!",
       source: "llm",
     });
 
@@ -494,6 +533,7 @@ describe("BS-M5 / M6: createCommentaryGenerator", () => {
 
       // 2. Early slot release: queued call uses remaining budget (40 - 15 = 25ms)
       let callIndex = 0;
+      const labels = ["Bowled him", "Stumps shattered"];
       const timedFetch = vi.fn(() => {
         const idx = ++callIndex;
         return new Promise((resolve) => {
@@ -502,7 +542,7 @@ describe("BS-M5 / M6: createCommentaryGenerator", () => {
             resolve({
               ok: true,
               json: async () => ({
-                candidates: [{ content: { parts: [{ text: `WICKET! Call ${idx}!` }] } }],
+                candidates: [{ content: { parts: [{ text: `WICKET! ${labels[idx - 1]}!` }] } }],
               }),
             });
           }, delay);
@@ -523,8 +563,8 @@ describe("BS-M5 / M6: createCommentaryGenerator", () => {
       const p2 = sharedGen({ ...wicketBall, seq: 2 });
 
       await vi.advanceTimersByTimeAsync(25);
-      expect(await p1).toEqual({ commentary: "WICKET! Call 1!", source: "llm" });
-      expect(await p2).toEqual({ commentary: "WICKET! Call 2!", source: "llm" });
+      expect(await p1).toEqual({ commentary: "WICKET! Bowled him!", source: "llm" });
+      expect(await p2).toEqual({ commentary: "WICKET! Stumps shattered!", source: "llm" });
       expect(timedFetch).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
@@ -710,6 +750,77 @@ describe("BS-M5 / M6: createCommentaryGenerator", () => {
     const resBad = await genBad(wicketBall);
     expect(resBad.source).toBe("fallback");
     expect(resBad.commentary).not.toContain("148");
+
+    // Truncated reasoning output (finish_reason: "length") falls back cleanly
+    const truncatedFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        choices: [{ finish_reason: "length", message: { content: "WICKET! Half" } }],
+      }),
+    }) as unknown as typeof fetch;
+    const genTrunc = createCommentaryGenerator({
+      provider: "groq",
+      groqApiKey: "gsk-test-key",
+      fetchFn: truncatedFetch,
+    });
+    const resTrunc = await genTrunc(wicketBall);
+    expect(resTrunc.source).toBe("fallback");
+
+    // Redundant leading over label and trailing score tag on non-wickets are stripped
+    const boilerplateFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        choices: [
+          {
+            finish_reason: "stop",
+            message: { content: "1.2 No ball! Bumrah oversteps (18/0)." },
+          },
+        ],
+      }),
+    }) as unknown as typeof fetch;
+    const genBoiler = createCommentaryGenerator({
+      provider: "groq",
+      groqApiKey: "gsk-test-key",
+      fetchFn: boilerplateFetch,
+    });
+    const resBoiler = await genBoiler({
+      ...sampleBall,
+      extrasType: "no_ball",
+      extrasRuns: 1,
+      runsOffBat: 0,
+      totalRuns: 1,
+    });
+    expect(resBoiler).toEqual({
+      commentary: "No ball! Bumrah oversteps.",
+      source: "llm",
+    });
+
+    // Tag-only response ("1.2 (18/0).") must fall back instead of returning "." as llm
+    const tagOnlyFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        choices: [
+          {
+            finish_reason: "stop",
+            message: { content: "1.2 (18/0)." },
+          },
+        ],
+      }),
+    }) as unknown as typeof fetch;
+    const genTagOnly = createCommentaryGenerator({
+      provider: "groq",
+      groqApiKey: "gsk-test-key",
+      fetchFn: tagOnlyFetch,
+    });
+    const resTagOnly = await genTagOnly({
+      ...sampleBall,
+      extrasType: "no_ball",
+      extrasRuns: 1,
+      runsOffBat: 0,
+      totalRuns: 1,
+    });
+    expect(resTagOnly.source).toBe("fallback");
+    expect(resTagOnly.commentary).toContain("No ball");
   });
 
   it("prefers COMMENTARY_PROVIDER over AI_PROVIDER and defaults to groq when GROQ_API_KEY is set", async () => {

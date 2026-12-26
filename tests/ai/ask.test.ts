@@ -83,11 +83,15 @@ async function seedStoreWithBalls(): Promise<MemoryMatchStore> {
 }
 
 describe("M6b grounding helpers & rate limiter", () => {
-  it("checks exact, float-tolerant, and comma-formatted numbers and rejects invented ones", () => {
+  it("checks exact, float-tolerant, and comma-formatted numbers and rejects invented ones, seq leaks, and units", () => {
     expect(answerIsGrounded("Score is 10/1 in 0.3 overs (RR 20).", { runs: 10, wickets: 1, overs: "0.3", runRate: 20 })).toBe(true);
     expect(answerIsGrounded("Economy is 10.00.", { economy: 10.004 })).toBe(true);
     expect(answerIsGrounded("Crowd reached 1,000 fans.", { runs: 1000 })).toBe(true);
     expect(answerIsGrounded("He hit a 150 kmph ball.", { runs: 10, wickets: 1 })).toBe(false);
+    expect(answerIsGrounded("He bowled at 150 kmph.", { seq: 150, runs: 10 })).toBe(false);
+    expect(answerIsGrounded("Score is 150.", { seq: 150, runs: 10 })).toBe(false);
+    expect(answerIsGrounded("Ball speed was 10 kmph.", { runs: 10 })).toBe(false);
+    expect(answerIsGrounded("Six travelled 10m.", { runs: 10 })).toBe(false);
   });
 
   it("enforces bounded sliding-window rate limit per IP", () => {
@@ -256,12 +260,15 @@ describe("M6b askMatch 2-step tool calling & guardrails", () => {
     expect(score?.refused).toBe(false);
     expect(score?.source).toBe("fallback");
     expect(score?.answer).toContain("10/1");
+    expect(score?.answer).toContain("No target or required run rate yet");
 
     const top = await askMatch("demo", "Who is the top scorer?", store, { providers: [] });
     expect(top?.answer).toContain("Virat Kohli");
+    expect(top?.answer).toContain("1 four, 1 six");
 
     const bowler = await askMatch("demo", "Best bowler so far?", store, { providers: [] });
     expect(bowler?.answer).toContain("Jasprit Bumrah");
+    expect(bowler?.answer).toContain("1 wicket for 10 runs");
 
     const wicket = await askMatch("demo", "Last wicket?", store, { providers: [] });
     expect(wicket?.answer).toContain("caught");
@@ -291,6 +298,60 @@ describe("M6b askMatch 2-step tool calling & guardrails", () => {
       OPENROUTER_API_KEY: "or",
     });
     expect(groqFirst.map((p) => p.name)).toEqual(["groq", "gemini", "openrouter"]);
+  });
+
+  it("treats truncated or empty pickTool responses as provider failure (not fake refusal)", async () => {
+    const store = await seedStoreWithBalls();
+    const truncatedGroqFetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        choices: [{ finish_reason: "length", message: { content: "" } }],
+      }),
+    }) as unknown as typeof fetch;
+
+    const providers = createAskProvidersFromEnv(
+      { ASK_PROVIDER: "groq", GROQ_API_KEY: "gsk-test" },
+      truncatedGroqFetch,
+    );
+    const res = await askMatch("demo", "Top scorer?", store, { providers });
+    expect(res?.refused).toBe(false);
+    expect(res?.source).toBe("fallback");
+    expect(res?.tool).toBe("get_top_scorer");
+    expect(res?.answer).toContain("Virat Kohli");
+  });
+
+  it("keeps recent-ball count grounded when seq is excluded (e.g., 3 dot balls)", async () => {
+    const store = new MemoryMatchStore();
+    await seedDemoMatch(store);
+    await store.withTransaction(async (tx) => {
+      for (const ballInOver of [1, 2, 3]) {
+        await tx.insertBall("demo", {
+          cycle: 1,
+          innings: 1,
+          overNum: 0,
+          ballInOver,
+          isLegal: true,
+          runsOffBat: 0,
+          extrasType: null,
+          extrasRuns: 0,
+          totalRuns: 0,
+          isWicket: false,
+          dismissalType: null,
+          batterId: "b1",
+          batterName: "Virat Kohli",
+          nonStrikerId: "b2",
+          bowlerId: "w1",
+          bowlerName: "Jasprit Bumrah",
+          dismissedId: null,
+        });
+      }
+    });
+
+    const res = await askMatch("demo", "Recent balls?", store, { providers: [] });
+    expect(res?.refused).toBe(false);
+    expect(res?.source).toBe("fallback");
+    expect(res?.tool).toBe("get_recent_balls");
+    expect(res?.answer).toContain("Last 3 balls:");
   });
 });
 

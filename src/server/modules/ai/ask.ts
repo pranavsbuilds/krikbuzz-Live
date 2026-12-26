@@ -103,7 +103,10 @@ export function numbersInText(text: string): number[] {
   return [...text.matchAll(NUMBER_TOKEN_RE)].map((m) => parseNumberToken(m[0]));
 }
 
-/** Collect every finite number inside a tool result, including numbers inside strings. */
+const UNSUPPORTED_UNIT_RE = /\b(?:km\/?h|kmph|kph|mph|met(?:er|re)s?|yards?)\b|\d+\s?m\b/i;
+const NON_GROUNDING_KEYS = new Set(["seq", "cycle"]);
+
+/** Collect every finite number inside a tool result, excluding internal IDs (`seq`, `cycle`). */
 export function collectNumbers(value: unknown): number[] {
   const out: number[] = [];
   const visit = (v: unknown): void => {
@@ -111,7 +114,10 @@ export function collectNumbers(value: unknown): number[] {
     else if (typeof v === "string") out.push(...numbersInText(v));
     else if (Array.isArray(v)) v.forEach(visit);
     else if (v && typeof v === "object") {
-      Object.values(v as Record<string, unknown>).forEach(visit);
+      for (const [k, entry] of Object.entries(v as Record<string, unknown>)) {
+        if (NON_GROUNDING_KEYS.has(k)) continue;
+        visit(entry);
+      }
     }
   };
   visit(value);
@@ -119,10 +125,11 @@ export function collectNumbers(value: unknown): number[] {
 }
 
 /**
- * Hard guard against hallucinated numbers: every number in `answer` must appear
- * in `toolResult` (within 0.005 float tolerance).
+ * Hard guard against hallucinated stats: rejects unsupported speed/distance units
+ * and requires every number in `answer` to appear in `toolResult` (within 0.005 float tolerance).
  */
 export function answerIsGrounded(answer: string, toolResult: unknown): boolean {
+  if (UNSUPPORTED_UNIT_RE.test(answer)) return false;
   const allowed = collectNumbers(toolResult);
   for (const n of numbersInText(answer)) {
     const found = allowed.some((a) => Math.abs(a - n) < 0.005);
@@ -193,15 +200,17 @@ class OpenAiCompatibleAskAdapter implements AskProviderAdapter {
             { role: "user", content: req.user },
           ],
           temperature: req.temperature ?? 0,
-          max_tokens: req.maxTokens ?? 120,
+          max_tokens: req.maxTokens ?? 256,
         }),
         signal: AbortSignal.timeout(req.timeoutMs),
       });
       if (!res.ok) return null;
       const data = (await res.json()) as {
-        choices?: Array<{ message?: { content?: unknown } }>;
+        choices?: Array<{ finish_reason?: string; message?: { content?: unknown } }>;
       };
-      const text = data.choices?.[0]?.message?.content;
+      const choice = data.choices?.[0];
+      if (choice?.finish_reason === "length") return null;
+      const text = choice?.message?.content;
       return typeof text === "string" && text.trim().length > 0 ? text : null;
     } catch {
       return null;
@@ -237,20 +246,29 @@ class OpenAiCompatibleAskAdapter implements AskProviderAdapter {
           })),
           tool_choice: "auto",
           temperature: 0,
-          max_tokens: 120,
+          max_tokens: 256,
         }),
         signal: AbortSignal.timeout(req.timeoutMs),
       });
       if (!res.ok) return null;
       const data = (await res.json()) as {
         choices?: Array<{
+          finish_reason?: string;
           message?: {
+            content?: unknown;
             tool_calls?: Array<{ function?: { name?: string; arguments?: string } }>;
           };
         }>;
       };
-      const call = data.choices?.[0]?.message?.tool_calls?.[0]?.function;
-      if (!call?.name) return { kind: "refuse", provider: this.name };
+      const choice = data.choices?.[0];
+      const call = choice?.message?.tool_calls?.[0]?.function;
+      if (!call?.name) {
+        if (choice?.finish_reason === "length") return null;
+        const text =
+          typeof choice?.message?.content === "string" ? choice.message.content.trim() : "";
+        if (!text) return null;
+        return { kind: "refuse", provider: this.name };
+      }
       return {
         kind: "tool",
         name: call.name,
@@ -291,16 +309,21 @@ class GeminiAskAdapter implements AskProviderAdapter {
           contents: [{ role: "user", parts: [{ text: req.user }] }],
           generationConfig: {
             temperature: req.temperature ?? 0,
-            maxOutputTokens: req.maxTokens ?? 120,
+            maxOutputTokens: req.maxTokens ?? 256,
           },
         }),
         signal: AbortSignal.timeout(req.timeoutMs),
       });
       if (!res.ok) return null;
       const data = (await res.json()) as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+        candidates?: Array<{
+          finishReason?: string;
+          content?: { parts?: Array<{ text?: string }> };
+        }>;
       };
-      const text = data.candidates?.[0]?.content?.parts
+      const candidate = data.candidates?.[0];
+      if (candidate?.finishReason === "MAX_TOKENS") return null;
+      const text = candidate?.content?.parts
         ?.map((p) => (typeof p?.text === "string" ? p.text : ""))
         .join("")
         .trim();
@@ -335,21 +358,34 @@ class GeminiAskAdapter implements AskProviderAdapter {
               })),
             },
           ],
-          generationConfig: { temperature: 0, maxOutputTokens: 120 },
+          generationConfig: { temperature: 0, maxOutputTokens: 256 },
         }),
         signal: AbortSignal.timeout(req.timeoutMs),
       });
       if (!res.ok) return null;
       const data = (await res.json()) as {
         candidates?: Array<{
+          finishReason?: string;
           content?: {
-            parts?: Array<{ functionCall?: { name?: string; args?: unknown } }>;
+            parts?: Array<{
+              text?: string;
+              functionCall?: { name?: string; args?: unknown };
+            }>;
           };
         }>;
       };
-      const parts = data.candidates?.[0]?.content?.parts ?? [];
+      const candidate = data.candidates?.[0];
+      const parts = candidate?.content?.parts ?? [];
       const call = parts.find((p) => p.functionCall)?.functionCall;
-      if (!call?.name) return { kind: "refuse", provider: this.name };
+      if (!call?.name) {
+        if (candidate?.finishReason === "MAX_TOKENS") return null;
+        const text = parts
+          .map((p) => (typeof p?.text === "string" ? p.text : ""))
+          .join("")
+          .trim();
+        if (!text) return null;
+        return { kind: "refuse", provider: this.name };
+      }
       return {
         kind: "tool",
         name: call.name,
@@ -384,7 +420,7 @@ export function createAskProvidersFromEnv(
   const groqKey = get("GROQ_API_KEY", "GROQ_KEY");
   const openrouterKey = get("OPENROUTER_API_KEY", "OPENROUTER_KEY");
 
-  const geminiModel = get("GEMINI_MODEL") || "gemini-2.0-flash";
+  const geminiModel = get("GEMINI_MODEL") || "gemini-3.5-flash-lite";
   const groqModel = get("GROQ_MODEL") || DEFAULT_GROQ_MODEL;
   const openrouterModel = get("OPENROUTER_MODEL") || "google/gemini-2.0-flash-001";
 
@@ -540,7 +576,7 @@ function buildMatchTools(ctx: MatchContext): MatchTool[] {
         if (s.target !== null && s.runsNeeded !== null && s.requiredRunRate !== null) {
           return `Score is ${s.runs}/${s.wickets} in ${s.overs} overs (CRR ${s.runRate}). Target ${s.target}, need ${s.runsNeeded} runs (RRR ${s.requiredRunRate}).`;
         }
-        return `Score is ${s.runs}/${s.wickets} in ${s.overs} overs. Run rate is ${s.runRate}.`;
+        return `First innings: ${s.runs}/${s.wickets} in ${s.overs} overs (RR ${s.runRate}). No target or required run rate yet.`;
       },
     },
     {
@@ -568,7 +604,10 @@ function buildMatchTools(ctx: MatchContext): MatchTool[] {
           return "No batter has scored yet.";
         }
         const b = result as { name: string; runs: number; balls: number; fours: number; sixes: number };
-        return `${b.name} is the top scorer with ${b.runs} runs off ${b.balls} balls (${b.fours} fours, ${b.sixes} sixes).`;
+        const ballWord = b.balls === 1 ? "ball" : "balls";
+        const fourWord = b.fours === 1 ? "four" : "fours";
+        const sixWord = b.sixes === 1 ? "six" : "sixes";
+        return `${b.name} is the top scorer with ${b.runs} runs off ${b.balls} ${ballWord} (${b.fours} ${fourWord}, ${b.sixes} ${sixWord}).`;
       },
     },
     {
@@ -596,7 +635,8 @@ function buildMatchTools(ctx: MatchContext): MatchTool[] {
           return "No bowling figures recorded yet.";
         }
         const b = result as { name: string; wickets: number; runs: number; overs: string; economy: number };
-        return `${b.name} leads the bowling with ${b.wickets} wickets for ${b.runs} runs in ${b.overs} overs (economy ${b.economy}).`;
+        const wicketWord = b.wickets === 1 ? "wicket" : "wickets";
+        return `${b.name} leads the bowling with ${b.wickets} ${wicketWord} for ${b.runs} runs in ${b.overs} overs (economy ${b.economy}).`;
       },
     },
     {
@@ -641,30 +681,33 @@ function buildMatchTools(ctx: MatchContext): MatchTool[] {
       run: (args) => {
         const raw = Number(args.limit);
         const limit = Number.isFinite(raw) ? Math.min(10, Math.max(1, Math.trunc(raw))) : 3;
-        return {
-          balls: ctx.balls.slice(-limit).map((b) => ({
-            seq: b.seq,
-            innings: b.innings,
-            over: `${b.overNum}.${b.ballInOver}`,
-            batter: b.batterName,
-            bowler: b.bowlerName,
-            runsOffBat: b.runsOffBat,
-            extrasType: b.extrasType,
-            totalRuns: b.totalRuns,
-            isWicket: b.isWicket,
-            dismissalType: b.dismissalType,
-          })),
-        };
+        const recent = ctx.balls.slice(-limit).map((b) => ({
+          seq: b.seq,
+          innings: b.innings,
+          over: `${b.overNum}.${b.ballInOver}`,
+          batter: b.batterName,
+          bowler: b.bowlerName,
+          runsOffBat: b.runsOffBat,
+          extrasType: b.extrasType,
+          totalRuns: b.totalRuns,
+          isWicket: b.isWicket,
+          dismissalType: b.dismissalType,
+        }));
+        return { count: recent.length, balls: recent };
       },
       answer: (result) => {
-        const balls = (result as { balls: Array<Record<string, unknown>> }).balls;
-        if (balls.length === 0) return "No balls have been bowled yet.";
+        const { count, balls } = result as {
+          count: number;
+          balls: Array<Record<string, unknown>>;
+        };
+        if (count === 0 || balls.length === 0) return "No balls have been bowled yet.";
         const parts = balls.map((b) => {
           if (b.isWicket) return `${b.batter} out to ${b.bowler} (${b.totalRuns} runs)`;
           if (b.extrasType) return `${b.extrasType} from ${b.bowler} (${b.totalRuns} runs)`;
           return `${b.batter} scored ${b.totalRuns} off ${b.bowler}`;
         });
-        return `Last ${balls.length} balls: ${parts.join("; ")}.`;
+        const ballWord = count === 1 ? "ball" : "balls";
+        return `Last ${count} ${ballWord}: ${parts.join("; ")}.`;
       },
     },
     {
@@ -969,7 +1012,7 @@ export async function askMatch(
       system: ANSWER_SYSTEM,
       user: JSON.stringify({ question: cleaned, data: result }),
       temperature: 0,
-      maxTokens: 120,
+      maxTokens: 256,
       timeoutMs: left,
     });
     if (candidate !== null) {

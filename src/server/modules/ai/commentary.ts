@@ -44,11 +44,13 @@ export const DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b";
 
 const COMMENTARY_SYSTEM =
   "You are a live cricket commentator with a crisp, punchy broadcast style. " +
-  "Write one short line for the new ball, at most 18 words. " +
+  "Write one short line for the new ball, at most 16 words. " +
   'You get the new ball in "ball" and a few earlier same-innings balls in "previousBalls" (oldest first). ' +
+  "The UI header already shows the over number and Bowler to Batter, so do NOT start with the over number and do NOT end with a score tag like (45/2). " +
+  "Only mention the score naturally on wickets. " +
   "When it fits, add colour from the context: streaks, back-to-back boundaries, a wicket after a big hit, pressure after dots. " +
   "Use ONLY facts in ball and previousBalls (including scoreRuns/scoreWickets and dismissalType when present). " +
-  "Do not invent names, shots, fielders, speeds or events. " +
+  "Do not invent names, shots, fielders, gloves, pitch behavior, speeds, distances, milestones (fifty/century/hat-trick/maiden), or narrative events. " +
   "Do not add up runs and do not state any number, total or average that is not already in ball or previousBalls. " +
   "No emojis. Output only the line, with no quotes and no extra text.";
 
@@ -93,9 +95,41 @@ export function ballFacts(ball: BallCommentaryInput): Record<string, unknown> {
   };
 }
 
+const EMOJI_RE = /\p{Extended_Pictographic}/u;
+const UNSUPPORTED_UNIT_RE = /\b(?:km\/?h|kmph|kph|mph|met(?:er|re)s?|yards?)\b|\d+\s?m\b/i;
+const UNSUPPORTED_MILESTONE_RE =
+  /\b(?:fifty|half[- ]century|century|hundred|ton|hat[- ]?trick|maiden)\b/i;
+const NON_GROUNDING_KEYS = new Set(["seq", "cycle"]);
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Strips redundant leading over label and (for non-wickets) trailing "(runs/wkts)"
+ * tags so LLM lines match the feed UI cleanly.
+ */
+function normalizeCommentaryText(line: string, ball: BallCommentaryInput): string {
+  let out = line.trim();
+  if (ball.overLabel) {
+    const leadingOver = new RegExp(`^${escapeRegExp(ball.overLabel)}\\s*[:—–-]?\\s+`);
+    out = out.replace(leadingOver, "").trim();
+  }
+  if (!ball.isWicket) {
+    const scoreTag = `(${ball.scoreRuns}/${ball.scoreWickets})`;
+    const trailingScore = new RegExp(`\\s*${escapeRegExp(scoreTag)}\\s*([.!?]?)$`);
+    out = out
+      .replace(trailingScore, (_match, punct: string, offset: number) =>
+        offset > 0 ? punct : "",
+      )
+      .trim();
+  }
+  return /[A-Za-z0-9]/.test(out) ? out : "";
+}
+
 /**
  * Sanitizes an LLM output down to a single safe broadcast line.
- * Rejects empty lines, lines > 200 chars, > 30 words, or "unanswerable" refusals.
+ * Rejects empty lines, emojis, lines > 200 chars, > 30 words, or "unanswerable" refusals.
  */
 export function cleanLine(raw: string | null): string | null {
   if (!raw) return null;
@@ -105,6 +139,7 @@ export function cleanLine(raw: string | null): string | null {
   if (line.length > 200) return null;
   if (line.split(/\s+/).length > 30) return null;
   if (/unanswerable/i.test(line)) return null;
+  if (EMOJI_RE.test(line)) return null;
   return line;
 }
 
@@ -115,15 +150,19 @@ function parseNumberToken(token: string): number {
 }
 
 /**
- * Grounding check for one commentary line: every number in the line must
- * exist in the current ball's facts (including scoreRuns/scoreWickets) or
- * in one of the earlier same-innings balls given as context.
+ * Grounding check for one commentary line:
+ * - Rejects speed/distance units and unsupported milestone words (fifty, century, maiden, hat-trick)
+ * - Every numeric token must exist in the current ball's cricket facts or previousBalls,
+ *   excluding internal IDs (`seq`, `cycle`).
  */
 export function lineIsGrounded(
   line: string,
   ball: BallCommentaryInput,
   previousBalls: BallCommentaryInput[] = [],
 ): boolean {
+  if (UNSUPPORTED_UNIT_RE.test(line)) return false;
+  if (UNSUPPORTED_MILESTONE_RE.test(line)) return false;
+
   const allowed = new Set<number>();
   const collect = (value: unknown): void => {
     if (typeof value === "number" && Number.isFinite(value)) {
@@ -133,7 +172,8 @@ export function lineIsGrounded(
         allowed.add(parseNumberToken(m[0]));
       }
     } else if (value && typeof value === "object") {
-      for (const v of Object.values(value as Record<string, unknown>)) {
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        if (NON_GROUNDING_KEYS.has(k)) continue;
         collect(v);
       }
     }
@@ -207,9 +247,14 @@ async function callGemini(
 
   if (!res.ok) return null;
   const data = (await res.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    candidates?: Array<{
+      finishReason?: string;
+      content?: { parts?: Array<{ text?: string }> };
+    }>;
   };
-  const parts = data.candidates?.[0]?.content?.parts;
+  const candidate = data.candidates?.[0];
+  if (candidate?.finishReason === "MAX_TOKENS") return null;
+  const parts = candidate?.content?.parts;
   if (!Array.isArray(parts)) return null;
   const text = parts
     .map((p) => (typeof p?.text === "string" ? p.text : ""))
@@ -237,7 +282,7 @@ async function callOpenRouter(
         { role: "system", content: COMMENTARY_SYSTEM },
         { role: "user", content: userPayload },
       ],
-      max_tokens: 48,
+      max_tokens: 96,
       temperature: 0.3,
     }),
     signal: AbortSignal.timeout(timeoutMs),
@@ -245,9 +290,11 @@ async function callOpenRouter(
 
   if (!res.ok) return null;
   const data = (await res.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
+    choices?: Array<{ finish_reason?: string; message?: { content?: string } }>;
   };
-  const text = data.choices?.[0]?.message?.content;
+  const choice = data.choices?.[0];
+  if (choice?.finish_reason === "length") return null;
+  const text = choice?.message?.content;
   return typeof text === "string" && text.trim().length > 0 ? text : null;
 }
 
@@ -270,7 +317,7 @@ async function callGroq(
         { role: "system", content: COMMENTARY_SYSTEM },
         { role: "user", content: userPayload },
       ],
-      max_tokens: 48,
+      max_tokens: 160,
       temperature: 0.3,
     }),
     signal: AbortSignal.timeout(timeoutMs),
@@ -278,9 +325,11 @@ async function callGroq(
 
   if (!res.ok) return null;
   const data = (await res.json()) as {
-    choices?: Array<{ message?: { content?: string } }>;
+    choices?: Array<{ finish_reason?: string; message?: { content?: string } }>;
   };
-  const text = data.choices?.[0]?.message?.content;
+  const choice = data.choices?.[0];
+  if (choice?.finish_reason === "length") return null;
+  const text = choice?.message?.content;
   return typeof text === "string" && text.trim().length > 0 ? text : null;
 }
 
@@ -425,7 +474,7 @@ export function createCommentaryGenerator(
     const groqModel =
       config.groqModel?.trim() || firstNonEmptyEnv("GROQ_MODEL") || DEFAULT_GROQ_MODEL;
     const geminiModel =
-      config.geminiModel?.trim() || firstNonEmptyEnv("GEMINI_MODEL") || "gemini-2.0-flash";
+      config.geminiModel?.trim() || firstNonEmptyEnv("GEMINI_MODEL") || "gemini-3.5-flash-lite";
     const openrouterModel =
       config.openrouterModel?.trim() ||
       firstNonEmptyEnv("OPENROUTER_MODEL") ||
@@ -478,8 +527,9 @@ export function createCommentaryGenerator(
             remainingMs,
           );
           const cleaned = cleanLine(raw);
-          if (cleaned && lineIsGrounded(cleaned, ball, previous)) {
-            return { commentary: cleaned, source: "llm" };
+          const normalized = cleaned ? normalizeCommentaryText(cleaned, ball) : null;
+          if (normalized && lineIsGrounded(normalized, ball, previous)) {
+            return { commentary: normalized, source: "llm" };
           }
         } catch {
           // Never throw on AI errors or timeouts; degrade cleanly to grounded template.
