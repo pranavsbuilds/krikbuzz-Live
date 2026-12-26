@@ -8,6 +8,7 @@ import {
   type LiveHeaderState,
 } from "@/components/MatchFeedPanel";
 import { PredictionsPanel } from "@/components/PredictionsPanel";
+import { AskMatchPanel } from "@/components/AskMatchPanel";
 
 type TabId = "feed" | "predict" | "chat" | "ask";
 
@@ -106,14 +107,7 @@ export default function HomePage() {
               </p>
             </div>
           )}
-          {activeTab === "ask" && (
-            <div>
-              <h2 style={{ fontSize: "1rem", marginBottom: "0.35rem" }}>Ask the Match</h2>
-              <p className="muted">
-                DB-grounded Q&amp;A powered by stored match stats and deliveries.
-              </p>
-            </div>
-          )}
+          {activeTab === "ask" && <AskMatchPanel matchId="demo" />}
         </section>
       </main>
 

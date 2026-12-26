@@ -1,6 +1,6 @@
 # 002 — LLM API Key Rate-Limit Exhaustion
 
-**Status:** Mitigated (fallback live; Option B split-key planned for M5/M6)  
+**Status:** Resolved (split-key Groq/Gemini routing live in M6a commentary and M6b Ask the Match)  
 **Area:** AI (`M5` chat moderation, `M6a` ball commentary, `M6b` Ask the match)  
 
 ## Problem Faced
@@ -21,14 +21,15 @@ A single shared quota pool was serving both high-frequency background generation
 
 ## Solution
 
-1. **Split Providers / Keys (Option B — chosen direction):**
-   - **High-frequency `M6a` ball commentary:** Use **Groq** (`GROQ_API_KEY`, generous fast free-tier RPM) or OpenRouter.
-   - **User-facing `M6b` Ask the match + `M5` chat moderation:** Dedicate **Gemini** (`GEMINI_API_KEY`) so background commentary can never exhaust interactive quota.
+1. **Split Providers / Keys (Option B — implemented on `feat/ai-groq-ask`):**
+   - **High-frequency `M6a` ball commentary (`commentary.ts`):** Uses `COMMENTARY_PROVIDER` (default **Groq**, `GROQ_API_KEY`, `GROQ_MODEL=openai/gpt-oss-20b`), falling back to OpenRouter/Gemini/templates on missing key, `429`, `5xx`, or timeout (`1500 ms`).
+   - **User-facing `M6b` Ask the match (`ask.ts`):** Uses `ASK_PROVIDER` (default **Gemini**, `GEMINI_API_KEY`), with secondary fallback to Groq/OpenRouter within `ASK_TIMEOUT_MS` (`5000 ms`) and deterministic self-checked answers.
 2. **Already built resilience in `M6a` (`commentary.ts`):**
    - Async/fire-and-forget after WS broadcast — never blocks live ball delivery.
-   - `AbortSignal.timeout(AI_TIMEOUT_MS)` (`4000 ms` default) + automatic fallback to deterministic grounded 1-line templates on missing key, `HTTP 429`, `5xx`, malformed JSON, or timeout.
-3. **Combined with Idle-Gated Simulator (`001`):**
+   - `AbortSignal.timeout(COMMENTARY_TIMEOUT_MS)` (`1500 ms` default) + automatic fallback to deterministic grounded 1-line templates on missing key, `HTTP 429`, `5xx`, malformed JSON, or timeout.
+3. **Combined with Idle-Gated Simulator (`001`) and Ask Rate Limiting (`5 req/min/IP`):**
    - Pausing the `demo` loop when nobody is connected stops unnecessary background LLM commentary calls, protecting daily RPD limits too.
+   - Bounded sliding-window per-IP rate limiting (`ASK_RATE_LIMIT_PER_MIN=5`, `maxKeys=5000`) protects interactive quota and Render Free (`512 MB`) memory.
 
 ## Trade-Offs
 
@@ -42,5 +43,6 @@ A single shared quota pool was serving both high-frequency background generation
 ## References
 
 - `src/server/modules/ai/commentary.ts`
+- `src/server/modules/ai/ask.ts`
 - `src/server/modules/ai/templates.ts`
-- Env vars: `AI_PROVIDER`, `AI_TIMEOUT_MS`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` (and `GROQ_API_KEY` planned for M5/M6)
+- Env vars: `AI_PROVIDER`, `COMMENTARY_PROVIDER`, `ASK_PROVIDER`, `AI_TIMEOUT_MS`, `COMMENTARY_TIMEOUT_MS`, `ASK_TIMEOUT_MS`, `ASK_RATE_LIMIT_PER_MIN`, `GROQ_API_KEY`, `GROQ_MODEL`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`
