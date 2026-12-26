@@ -13,6 +13,8 @@ import {
   computeReconnectDelayMs,
   computeReplayScorecard,
   deriveHeaderStatus,
+  isStaleMatchSnapshot,
+  matchPhaseRank,
 } from "../../src/lib/ws-reconnect.js";
 
 describe("M2: ws-reconnect helpers", () => {
@@ -160,5 +162,58 @@ describe("M2: ws-reconnect helpers", () => {
     expect(newTour.switched).toBe(false);
     expect(newTour.seasonEnded).toBe(true);
     expect(newTour.prefs.mode).toBe("watch");
+  });
+
+  it("prevents stale snapshot regressions across cycle, lastSeq, and match phase", () => {
+    expect(matchPhaseRank("live", 1)).toBe(0);
+    expect(matchPhaseRank("innings_break", 1)).toBe(1);
+    expect(matchPhaseRank("live", 2)).toBe(2);
+    expect(matchPhaseRank("completed", 2)).toBe(3);
+
+    const innBreak = {
+      cycle: 2,
+      lastSeq: 30,
+      status: "innings_break",
+      currentInnings: 1 as const,
+    };
+    const liveInn1SameSeq = {
+      cycle: 2,
+      lastSeq: 30,
+      status: "live",
+      currentInnings: 1 as const,
+    };
+    const liveInn2SameSeq = {
+      cycle: 2,
+      lastSeq: 30,
+      status: "live",
+      currentInnings: 2 as const,
+    };
+    const completedSameSeq = {
+      cycle: 2,
+      lastSeq: 30,
+      status: "completed",
+      currentInnings: 2 as const,
+    };
+
+    expect(isStaleMatchSnapshot(null, liveInn1SameSeq)).toBe(false);
+    expect(isStaleMatchSnapshot(innBreak, liveInn1SameSeq)).toBe(true);
+    expect(isStaleMatchSnapshot(innBreak, liveInn2SameSeq)).toBe(false);
+    expect(isStaleMatchSnapshot(completedSameSeq, liveInn2SameSeq)).toBe(true);
+    expect(
+      isStaleMatchSnapshot(completedSameSeq, {
+        cycle: 3,
+        lastSeq: 30,
+        status: "live",
+        currentInnings: 1,
+      }),
+    ).toBe(false);
+    expect(
+      isStaleMatchSnapshot(completedSameSeq, {
+        cycle: 1,
+        lastSeq: 99,
+        status: "completed",
+        currentInnings: 2,
+      }),
+    ).toBe(true);
   });
 });

@@ -150,3 +150,40 @@ export function computeReplayScorecard(
     target,
   };
 }
+
+export interface SnapshotFreshness {
+  cycle: number;
+  lastSeq: number;
+  status: string;
+  currentInnings: 1 | 2;
+}
+
+export function matchPhaseRank(
+  status: string | undefined,
+  currentInnings: 1 | 2,
+): number {
+  if (status === "completed") return 3;
+  if (status === "innings_break") return 1;
+  return currentInnings === 2 ? 2 : 0;
+}
+
+/**
+ * Returns true if `incoming` is strictly older than `current` — lower cycle,
+ * lower lastSeq within the same cycle, or earlier match phase at equal cycle & lastSeq.
+ */
+export function isStaleMatchSnapshot(
+  current: SnapshotFreshness | null,
+  incoming: SnapshotFreshness,
+): boolean {
+  if (!current) return false;
+  if (incoming.cycle !== current.cycle) {
+    return incoming.cycle < current.cycle;
+  }
+  if (incoming.lastSeq !== current.lastSeq) {
+    return incoming.lastSeq < current.lastSeq;
+  }
+  return (
+    matchPhaseRank(incoming.status, incoming.currentInnings) <
+    matchPhaseRank(current.status, current.currentInnings)
+  );
+}

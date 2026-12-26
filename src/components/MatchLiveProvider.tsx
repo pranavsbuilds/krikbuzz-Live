@@ -27,6 +27,7 @@ import {
   computeReconnectDelayMs,
   computeReplayScorecard,
   deriveHeaderStatus,
+  isStaleMatchSnapshot,
   type FeedBall,
   type ScorecardSnapshot,
   type WsConnectionStatus,
@@ -336,11 +337,7 @@ export function MatchLiveProvider({
         mData.matches.find((m) => m.id === matchId) ?? mData.matches[0] ?? null;
       if (fetchedMatch) {
         const prev = liveMatchRef.current;
-        const isStale =
-          prev !== null &&
-          (fetchedMatch.cycle < prev.cycle ||
-            (fetchedMatch.cycle === prev.cycle &&
-              fetchedMatch.lastSeq < prev.lastSeq));
+        const isStale = isStaleMatchSnapshot(prev, fetchedMatch);
         resolvedMatch = isStale ? prev : fetchedMatch;
         if (!isStale && mountedRef.current) {
           liveMatchRef.current = fetchedMatch;
@@ -737,7 +734,8 @@ export function MatchLiveProvider({
   );
 
   const retryConnection = useCallback(() => {
-    if (wsRef.current?.readyState === WebSocket.CONNECTING) {
+    const state = wsRef.current?.readyState;
+    if (state === WebSocket.CONNECTING || state === WebSocket.OPEN) {
       return;
     }
     clearReconnectTimer();
@@ -763,6 +761,9 @@ export function MatchLiveProvider({
 
     const recoverIfClosed = () => {
       if (cancelled || !mountedRef.current) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        return;
+      }
       const ws = wsRef.current;
       if (
         !ws ||
@@ -863,6 +864,14 @@ export function MatchLiveProvider({
     const latestSeason = snap.season;
     if (!latest || !mountedRef.current) return;
 
+    if (
+      latest.tournament &&
+      (!latestSeason || latestSeason.id !== latest.tournament.id)
+    ) {
+      setError("Could not load the new season bracket yet. Please try again.");
+      return;
+    }
+
     clearViewState();
 
     const base = watchSingleMatch(prefsRef.current, {
@@ -931,8 +940,6 @@ export function MatchLiveProvider({
   const startReplay = useCallback(
     async (cycle: number, sinceSeq: number) => {
       stopReplayTimer();
-      setReplayTruncatedNotice(null);
-      setFrozenBanner(null);
       const reqGen = replayReqGenRef.current + 1;
       replayReqGenRef.current = reqGen;
 
@@ -969,6 +976,9 @@ export function MatchLiveProvider({
           return;
         }
 
+        setReplayTruncatedNotice(null);
+        setFrozenBanner(null);
+        setFrozenHeader(null);
         setBalls([]);
         setReplayState({
           active: true,
