@@ -311,14 +311,15 @@ export class MatchWsHub {
       this.stopHeartbeat();
       this.heartbeatTimer = setInterval(() => {
         for (const client of wss.clients) {
+          if (client.readyState !== WebSocket.OPEN) {
+            continue;
+          }
           if (this.aliveMap.get(client) === false) {
             client.terminate();
             continue;
           }
           this.aliveMap.set(client, false);
-          if (client.readyState === WebSocket.OPEN) {
-            client.ping();
-          }
+          client.ping();
         }
       }, this.heartbeatIntervalMs);
       this.heartbeatTimer.unref?.();

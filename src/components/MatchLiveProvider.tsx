@@ -230,6 +230,9 @@ export function MatchLiveProvider({
   seasonRef.current = season;
 
   const [upcoming, setUpcoming] = useState<UpcomingTournament[]>([]);
+  const upcomingRef = useRef<UpcomingTournament[]>([]);
+  upcomingRef.current = upcoming;
+
   const [liveMatch, setLiveMatch] = useState<MatchSummary | null>(null);
   const liveMatchRef = useRef<MatchSummary | null>(null);
   liveMatchRef.current = liveMatch;
@@ -289,6 +292,15 @@ export function MatchLiveProvider({
     setReplayState(INITIAL_REPLAY);
   }, [setReplayState, stopReplayTimer]);
 
+  const clearViewState = useCallback(() => {
+    resetReplayState();
+    setWatchState(null);
+    setFrozenBanner(null);
+    setFrozenHeader(null);
+    setReplayTruncatedNotice(null);
+    setBalls([]);
+  }, [resetReplayState]);
+
   const closeCurrentSocket = useCallback(() => {
     socketGenRef.current += 1;
     const ws = wsRef.current;
@@ -309,44 +321,67 @@ export function MatchLiveProvider({
 
   const fetchSnapshot = useCallback(async (): Promise<SnapshotResult> => {
     try {
-      const [mRes, tRes] = await Promise.all([
+      const [mResult, tResult] = await Promise.allSettled([
         fetch("/api/matches"),
         fetch("/api/tournament"),
       ]);
-      if (!mRes.ok) throw new Error("Failed to load live match snapshot");
-      const mData = (await mRes.json()) as { matches: MatchSummary[] };
-      const match =
+
+      let resolvedMatch: MatchSummary | null = null;
+      if (mResult.status !== "fulfilled" || !mResult.value.ok) {
+        throw new Error("Failed to load live match snapshot");
+      }
+
+      const mData = (await mResult.value.json()) as { matches: MatchSummary[] };
+      const fetchedMatch =
         mData.matches.find((m) => m.id === matchId) ?? mData.matches[0] ?? null;
-      if (match && mountedRef.current) {
-        liveMatchRef.current = match;
-        setLiveMatch(match);
+      if (fetchedMatch) {
+        const prev = liveMatchRef.current;
+        const isStale =
+          prev !== null &&
+          (fetchedMatch.cycle < prev.cycle ||
+            (fetchedMatch.cycle === prev.cycle &&
+              fetchedMatch.lastSeq < prev.lastSeq));
+        resolvedMatch = isStale ? prev : fetchedMatch;
+        if (!isStale && mountedRef.current) {
+          liveMatchRef.current = fetchedMatch;
+          setLiveMatch(fetchedMatch);
+        }
       }
 
       let nextSeason = seasonRef.current;
-      let nextUpcoming: UpcomingTournament[] = [];
-      if (tRes.ok) {
-        const tData = (await tRes.json()) as {
-          season: QueueSeason | null;
-          upcoming?: UpcomingTournament[];
-        };
-        nextSeason = tData.season;
-        nextUpcoming = tData.upcoming ?? [];
-        if (mountedRef.current) {
-          seasonRef.current = nextSeason;
-          setSeason(nextSeason);
-          setUpcoming(nextUpcoming);
+      let nextUpcoming = upcomingRef.current;
+      if (tResult.status === "fulfilled" && tResult.value.ok) {
+        try {
+          const tData = (await tResult.value.json()) as {
+            season: QueueSeason | null;
+            upcoming?: UpcomingTournament[];
+          };
+          nextSeason = tData.season;
+          nextUpcoming = tData.upcoming ?? [];
+          if (mountedRef.current) {
+            seasonRef.current = nextSeason;
+            upcomingRef.current = nextUpcoming;
+            setSeason(nextSeason);
+            setUpcoming(nextUpcoming);
+          }
+        } catch {
+          // Keep previous season/upcoming on malformed /api/tournament body
         }
       }
 
       if (mountedRef.current) {
         setError(null);
       }
-      return { match, season: nextSeason, upcoming: nextUpcoming };
+      return { match: resolvedMatch, season: nextSeason, upcoming: nextUpcoming };
     } catch {
       if (mountedRef.current) {
         setError("Could not load match feed. Please try again.");
       }
-      return { match: null, season: null, upcoming: [] };
+      return {
+        match: null,
+        season: seasonRef.current,
+        upcoming: upcomingRef.current,
+      };
     } finally {
       if (mountedRef.current) {
         setLoading(false);
@@ -363,12 +398,19 @@ export function MatchLiveProvider({
 
   const notifyListeners = useCallback((event: MatchLiveEvent) => {
     for (const listener of listenersRef.current) {
-      listener(event);
+      try {
+        listener(event);
+      } catch (err) {
+        console.error("MatchLive subscriber error:", err);
+      }
     }
   }, []);
 
   const connectSocket = useCallback(
-    (connectPrefs: WatchPrefs, opts?: { isReconnect?: boolean }) => {
+    (
+      connectPrefs: WatchPrefs,
+      opts?: { isReconnect?: boolean; preserveOffline?: boolean },
+    ) => {
       if (typeof window === "undefined") return;
       clearReconnectTimer();
       closeCurrentSocket();
@@ -379,7 +421,9 @@ export function MatchLiveProvider({
 
       if (opts?.isReconnect) {
         isReconnectRef.current = true;
-        setWsStatus("reconnecting");
+        if (!opts.preserveOffline) {
+          setWsStatus("reconnecting");
+        }
       } else {
         setWsStatus("connecting");
       }
@@ -421,6 +465,7 @@ export function MatchLiveProvider({
                 void fetchSnapshot().then(({ match }) => {
                   if (
                     !mountedRef.current ||
+                    gen !== socketGenRef.current ||
                     !match ||
                     prefsRef.current.watchedCycle !== null
                   ) {
@@ -556,7 +601,7 @@ export function MatchLiveProvider({
             const nextFixtureId = msg.fixtureId ? String(msg.fixtureId) : null;
             // Read tournamentId directly from server; only fall back if field is absent (never synthesize)
             const nextTournamentId =
-              typeof msg.tournamentId === "string"
+              typeof msg.tournamentId === "string" && msg.tournamentId.length > 0
                 ? msg.tournamentId
                 : msg.tournamentId === null
                   ? null
@@ -574,11 +619,7 @@ export function MatchLiveProvider({
             const teamB = msg.teamB as QueueTeamSummary | undefined;
 
             if (decision.switched) {
-              setBalls([]);
-              setWatchState(null);
-              setFrozenBanner(null);
-              setFrozenHeader(null);
-              resetReplayState();
+              clearViewState();
               if (teamA && teamB) {
                 const label =
                   msg.round === "FINAL"
@@ -677,22 +718,28 @@ export function MatchLiveProvider({
         const delayMs = computeReconnectDelayMs(attempt);
         reconnectTimerRef.current = setTimeout(() => {
           if (!mountedRef.current || gen !== socketGenRef.current) return;
-          connectSocket(prefsRef.current, { isReconnect: true });
+          connectSocket(prefsRef.current, {
+            isReconnect: true,
+            preserveOffline: attempt >= 1,
+          });
         }, delayMs);
       };
     },
     [
       clearReconnectTimer,
+      clearViewState,
       closeCurrentSocket,
       commitPrefs,
       fetchSnapshot,
       matchId,
       notifyListeners,
-      resetReplayState,
     ],
   );
 
   const retryConnection = useCallback(() => {
+    if (wsRef.current?.readyState === WebSocket.CONNECTING) {
+      return;
+    }
     clearReconnectTimer();
     reconnectAttemptRef.current = 0;
     connectSocket(prefsRef.current, { isReconnect: true });
@@ -703,18 +750,19 @@ export function MatchLiveProvider({
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     mountedRef.current = true;
     const saved = loadWatchPrefs();
     prefsRef.current = saved;
     setPrefs(saved);
 
     void fetchSnapshot().then(() => {
-      if (!mountedRef.current) return;
+      if (cancelled || !mountedRef.current) return;
       connectSocket(saved);
     });
 
     const recoverIfClosed = () => {
-      if (!mountedRef.current) return;
+      if (cancelled || !mountedRef.current) return;
       const ws = wsRef.current;
       if (
         !ws ||
@@ -738,6 +786,7 @@ export function MatchLiveProvider({
     document.addEventListener("visibilitychange", handleVisibility);
 
     return () => {
+      cancelled = true;
       mountedRef.current = false;
       window.removeEventListener("online", handleOnline);
       document.removeEventListener("visibilitychange", handleVisibility);
@@ -796,12 +845,7 @@ export function MatchLiveProvider({
     const latest = snap.match;
     if (!latest || !mountedRef.current) return;
 
-    resetReplayState();
-    setWatchState(null);
-    setFrozenBanner(null);
-    setFrozenHeader(null);
-    setReplayTruncatedNotice(null);
-    setBalls([]);
+    clearViewState();
 
     const next = watchSingleMatch(prefsRef.current, {
       tournamentId: latest.tournament?.id ?? null,
@@ -811,7 +855,7 @@ export function MatchLiveProvider({
     });
     commitPrefs(next);
     connectSocket(next);
-  }, [commitPrefs, connectSocket, fetchSnapshot, resetReplayState]);
+  }, [clearViewState, commitPrefs, connectSocket, fetchSnapshot]);
 
   const followNewSeason = useCallback(async () => {
     const snap = await fetchSnapshot();
@@ -819,12 +863,7 @@ export function MatchLiveProvider({
     const latestSeason = snap.season;
     if (!latest || !mountedRef.current) return;
 
-    resetReplayState();
-    setWatchState(null);
-    setFrozenBanner(null);
-    setFrozenHeader(null);
-    setReplayTruncatedNotice(null);
-    setBalls([]);
+    clearViewState();
 
     const base = watchSingleMatch(prefsRef.current, {
       tournamentId: latest.tournament?.id ?? null,
@@ -839,7 +878,7 @@ export function MatchLiveProvider({
         : base;
     commitPrefs(next);
     connectSocket(next);
-  }, [commitPrefs, connectSocket, fetchSnapshot, resetReplayState]);
+  }, [clearViewState, commitPrefs, connectSocket, fetchSnapshot]);
 
   const toggleFollowSeason = useCallback(() => {
     const activeSeason = seasonRef.current;
@@ -878,12 +917,7 @@ export function MatchLiveProvider({
           watchedFixtureId: fixtureId,
           lastSeq: live.lastSeq,
         };
-        resetReplayState();
-        setWatchState(null);
-        setFrozenBanner(null);
-        setFrozenHeader(null);
-        setReplayTruncatedNotice(null);
-        setBalls([]);
+        clearViewState();
         commitPrefs(switchedPrefs);
         connectSocket(switchedPrefs);
         return;
@@ -891,12 +925,14 @@ export function MatchLiveProvider({
 
       commitPrefs(next);
     },
-    [commitPrefs, connectSocket, resetReplayState],
+    [clearViewState, commitPrefs, connectSocket],
   );
 
   const startReplay = useCallback(
     async (cycle: number, sinceSeq: number) => {
       stopReplayTimer();
+      setReplayTruncatedNotice(null);
+      setFrozenBanner(null);
       const reqGen = replayReqGenRef.current + 1;
       replayReqGenRef.current = reqGen;
 

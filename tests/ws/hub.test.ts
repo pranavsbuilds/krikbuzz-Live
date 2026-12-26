@@ -506,6 +506,11 @@ describe("M2: Live-only default, MAX_REPLAY_BALLS cap, and 4-case cycle-scoped r
       });
 
       await staleClosed;
+      const cleanupStart = Date.now();
+      while (hub.getClientCount("demo") !== 1 && Date.now() - cleanupStart < 500) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(hub.getClientCount("demo")).toBe(1);
       expect(healthy.ws.readyState).toBe(WebSocket.OPEN);
       healthy.ws.close();
     } finally {
