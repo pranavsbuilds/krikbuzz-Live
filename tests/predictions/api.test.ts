@@ -460,6 +460,30 @@ describe("M4-M2: Predictions API & Locking", () => {
       const matchScopeBody = await matchScopeRes.json();
       expect(matchScopeBody.scope).toBe("match");
       expect(matchScopeBody.leaderboard).toEqual([]);
+
+      // Standalone match ("standalone" sentinel) stays on match scope
+      await store.withTransaction(async (tx) => {
+        const m = await tx.getMatchForUpdate(DEMO_MATCH_ID);
+        m!.tournamentId = "standalone";
+        await tx.saveMatch(m!);
+        await tx.insertPrediction({
+          id: "standalone-p1",
+          matchId: DEMO_MATCH_ID,
+          cycle: m!.cycle,
+          userId: "u-12",
+          userName: "Player 12",
+          innings: 1,
+          overNum: 0,
+          bucket: "0-5",
+        });
+      });
+      const standaloneRes = await fetch(
+        `${baseUrl}/api/matches/${DEMO_MATCH_ID}/leaderboard`,
+      );
+      const standaloneBody = await standaloneRes.json();
+      expect(standaloneBody.scope).toBe("match");
+      expect(standaloneBody.leaderboard).toHaveLength(1);
+      expect(standaloneBody.leaderboard[0]?.userId).toBe("u-12");
     });
   });
 });

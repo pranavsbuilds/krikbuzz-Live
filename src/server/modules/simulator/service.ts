@@ -608,7 +608,11 @@ export class SimulatorService {
       }
 
       if (committed.lastSettledOver) {
-        const tournamentId = committed.match.tournamentId;
+        const tournamentId =
+          committed.match.tournamentId &&
+          committed.match.tournamentId !== "standalone"
+            ? committed.match.tournamentId
+            : null;
         const [seasonLeaderboard, matchLeaderboard] = tournamentId
           ? await Promise.all([
               this.store.getSeasonLeaderboard(matchId, tournamentId),

@@ -57,6 +57,7 @@ export function AuthBar() {
   const handleSignOut = () => {
     if (typeof window !== "undefined") {
       window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+      window.dispatchEvent(new Event("krikbuzz-auth-change"));
     }
     setUser(null);
   };

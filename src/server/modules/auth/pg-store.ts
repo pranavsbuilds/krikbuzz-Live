@@ -238,6 +238,47 @@ export class PgUserStore implements UserStore {
     return mapInviteRow(res.rows[0]);
   }
 
+  async createInviteAtomic(
+    input: CreateInviteInput & { maxAdmins?: number; nowIso?: string },
+  ): Promise<AdminInviteRecord> {
+    const id = input.id ?? randomUUID();
+    const email = input.email ? normalizeEmail(input.email) : null;
+    const maxAdmins = input.maxAdmins ?? MAX_ADMINS;
+
+    return withTransaction(this.pool, async (client) => {
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+        ADMIN_CAP_LOCK_KEY,
+      ]);
+
+      const nowIso = input.nowIso ?? new Date().toISOString();
+      const createdAt = input.createdAt ?? nowIso;
+
+      const adminRes = await client.query(
+        `SELECT COUNT(*)::int AS count FROM users WHERE role = 'admin'`,
+      );
+      const pendingRes = await client.query(
+        `SELECT COUNT(*)::int AS count
+         FROM admin_invites
+         WHERE used_at IS NULL AND expires_at > $1`,
+        [nowIso],
+      );
+      const total =
+        Number(adminRes.rows[0]?.count ?? 0) +
+        Number(pendingRes.rows[0]?.count ?? 0);
+      if (total >= maxAdmins) {
+        throw new AdminLimitReachedError();
+      }
+
+      const res = await client.query(
+        `INSERT INTO admin_invites (id, token_hash, email, created_by, expires_at, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id, token_hash, email, created_by, expires_at, used_at, used_by, created_at`,
+        [id, input.tokenHash, email, input.createdBy, input.expiresAt, createdAt],
+      );
+      return mapInviteRow(res.rows[0]);
+    });
+  }
+
   async listPendingInvites(
     nowIso: string = new Date().toISOString(),
   ): Promise<PublicAdminInvite[]> {
@@ -274,7 +315,6 @@ export class PgUserStore implements UserStore {
   async acceptInviteAtomic(
     input: AcceptInviteAtomicInput,
   ): Promise<AcceptInviteAtomicResult> {
-    const nowIso = input.nowIso ?? new Date().toISOString();
     const email = normalizeEmail(input.email);
     const userId = input.userId ?? randomUUID();
 
@@ -296,6 +336,8 @@ export class PgUserStore implements UserStore {
         if (!inviteRow) {
           throw new InviteInvalidError("Invite token is invalid");
         }
+        // Capture current timestamp after acquiring locks so lock wait cannot bypass expiry
+        const nowIso = input.nowIso ?? new Date().toISOString();
         const invite = mapInviteRow(inviteRow);
         if (invite.usedAt !== null) {
           throw new InviteInvalidError("Invite token has already been used");

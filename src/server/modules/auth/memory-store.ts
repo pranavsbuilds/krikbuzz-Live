@@ -175,24 +175,52 @@ export class MemoryUserStore implements UserStore {
 
   async createInvite(input: CreateInviteInput): Promise<AdminInviteRecord> {
     return this.mutex.run(AUTH_MUTEX_KEY, async () => {
-      if (this.inviteIdByTokenHash.has(input.tokenHash)) {
-        throw new Error("Invite token hash already exists");
-      }
-      const id = input.id ?? randomUUID();
-      const record: AdminInviteRecord = {
-        id,
-        tokenHash: input.tokenHash,
-        email: input.email ? normalizeEmail(input.email) : null,
-        createdBy: input.createdBy,
-        expiresAt: input.expiresAt,
-        usedAt: null,
-        usedBy: null,
-        createdAt: input.createdAt ?? new Date().toISOString(),
-      };
-      this.invitesById.set(id, record);
-      this.inviteIdByTokenHash.set(record.tokenHash, id);
-      return { ...record };
+      return this.insertInviteUnlocked(input);
     });
+  }
+
+  async createInviteAtomic(
+    input: CreateInviteInput & { maxAdmins?: number; nowIso?: string },
+  ): Promise<AdminInviteRecord> {
+    return this.mutex.run(AUTH_MUTEX_KEY, async () => {
+      const nowMs = Date.parse(input.nowIso ?? new Date().toISOString());
+      const maxAdmins = input.maxAdmins ?? MAX_ADMINS;
+
+      let adminCount = 0;
+      for (const user of this.usersById.values()) {
+        if (user.role === "admin") adminCount += 1;
+      }
+      let pendingCount = 0;
+      for (const invite of this.invitesById.values()) {
+        if (invite.usedAt === null && Date.parse(invite.expiresAt) > nowMs) {
+          pendingCount += 1;
+        }
+      }
+      if (adminCount + pendingCount >= maxAdmins) {
+        throw new AdminLimitReachedError();
+      }
+      return this.insertInviteUnlocked(input);
+    });
+  }
+
+  private insertInviteUnlocked(input: CreateInviteInput): AdminInviteRecord {
+    if (this.inviteIdByTokenHash.has(input.tokenHash)) {
+      throw new Error("Invite token hash already exists");
+    }
+    const id = input.id ?? randomUUID();
+    const record: AdminInviteRecord = {
+      id,
+      tokenHash: input.tokenHash,
+      email: input.email ? normalizeEmail(input.email) : null,
+      createdBy: input.createdBy,
+      expiresAt: input.expiresAt,
+      usedAt: null,
+      usedBy: null,
+      createdAt: input.createdAt ?? new Date().toISOString(),
+    };
+    this.invitesById.set(id, record);
+    this.inviteIdByTokenHash.set(record.tokenHash, id);
+    return { ...record };
   }
 
   async listPendingInvites(

@@ -152,6 +152,9 @@ export interface UserStore {
   countAdmins(): Promise<number>;
   deleteInvitedAdmin(id: string): Promise<boolean>;
   createInvite(input: CreateInviteInput): Promise<AdminInviteRecord>;
+  createInviteAtomic(
+    input: CreateInviteInput & { maxAdmins?: number; nowIso?: string },
+  ): Promise<AdminInviteRecord>;
   listPendingInvites(nowIso?: string): Promise<PublicAdminInvite[]>;
   countActivePendingInvites(nowIso?: string): Promise<number>;
   revokeInvite(id: string): Promise<boolean>;

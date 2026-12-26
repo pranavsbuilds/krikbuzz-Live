@@ -86,13 +86,46 @@ export function PredictionsPanel({
   oversPerInnings = 5,
   authToken,
 }: PredictionsPanelProps) {
-  const [token] = useState<string | null>(() => {
+  const [token, setToken] = useState<string | null>(() => {
     if (authToken !== undefined) return authToken;
     if (typeof window !== "undefined") {
       return window.localStorage.getItem("krikbuzz_token");
     }
     return null;
   });
+
+  useEffect(() => {
+    if (authToken !== undefined) {
+      setToken(authToken);
+      if (!authToken) {
+        setPredictions({});
+        setPersistedKeys({});
+      }
+      return;
+    }
+    if (typeof window === "undefined") return;
+
+    const syncToken = () => {
+      const next = window.localStorage.getItem("krikbuzz_token");
+      setToken(next);
+      if (!next) {
+        setPredictions({});
+        setPersistedKeys({});
+      }
+    };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === "krikbuzz_token") {
+        syncToken();
+      }
+    };
+
+    window.addEventListener("krikbuzz-auth-change", syncToken);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("krikbuzz-auth-change", syncToken);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [authToken]);
 
   const [innings, setInnings] = useState<1 | 2>(1);
   const [startedOvers, setStartedOvers] = useState<Record<string, boolean>>({});
@@ -113,6 +146,7 @@ export function PredictionsPanel({
   const persistedRef = useRef<Record<string, boolean>>({});
   persistedRef.current = persistedKeys;
   const seasonNumberRef = useRef<number | null>(null);
+  const hasTournamentRef = useRef<boolean>(true);
 
   const refreshData = useCallback(async () => {
     try {
@@ -152,6 +186,7 @@ export function PredictionsPanel({
 
       if (seasonLbRes.ok) {
         const lbData = await seasonLbRes.json();
+        hasTournamentRef.current = lbData.scope === "season";
         const top10 = (lbData.leaderboard ?? []) as LeaderboardEntry[];
         setSeasonState({
           top10,
@@ -221,19 +256,22 @@ export function PredictionsPanel({
           setMatchState(EMPTY_LEADERBOARD);
           const nextSeason =
             typeof msg.seasonNumber === "number" ? msg.seasonNumber : null;
-          if (
-            nextSeason !== null &&
-            seasonNumberRef.current !== null &&
-            nextSeason !== seasonNumberRef.current
-          ) {
-            setSeasonState(EMPTY_LEADERBOARD);
-          }
           if (nextSeason !== null) {
+            if (seasonNumberRef.current === null) {
+              // Previous season was unknown (e.g. initial /api/matches failed); refresh safely
+              void refreshData();
+            } else if (nextSeason !== seasonNumberRef.current) {
+              setSeasonState(EMPTY_LEADERBOARD);
+            }
             seasonNumberRef.current = nextSeason;
           }
         } else if (msg.type === "leaderboard_update") {
           const list = (msg.leaderboard ?? []) as LeaderboardEntry[];
           if (msg.scope !== "match") {
+            hasTournamentRef.current = true;
+            setSeasonState(buildLeaderboardViewFromList(list, currentUserId));
+          } else if (!hasTournamentRef.current) {
+            // Standalone match fallback: keep the default view synced with match-scoped WS updates
             setSeasonState(buildLeaderboardViewFromList(list, currentUserId));
           }
           if (Array.isArray(msg.matchLeaderboard)) {
@@ -274,7 +312,7 @@ export function PredictionsPanel({
     return () => {
       ws.close();
     };
-  }, [currentUserId, matchId, token]);
+  }, [currentUserId, matchId, refreshData, token]);
 
   const handleTapBucket = (over: number, bucket: PredictionBucket) => {
     if (!token) {

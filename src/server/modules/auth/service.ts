@@ -2,7 +2,6 @@ import { createHash, randomBytes } from "node:crypto";
 import { validatePasswordStrength } from "../../../lib/auth-validation.js";
 import { hashPassword, signJwt, verifyPassword } from "./jwt.js";
 import {
-  AdminLimitReachedError,
   EmailAlreadyExistsError,
   INVITE_RETENTION_DAYS,
   InvalidCredentialsError,
@@ -279,24 +278,17 @@ export class AuthService {
     ).toISOString();
     await this.userStore.pruneStaleInvites(cutoffIso);
 
-    const [adminCount, pendingCount] = await Promise.all([
-      this.userStore.countAdmins(),
-      this.userStore.countActivePendingInvites(),
-    ]);
-    if (adminCount + pendingCount >= MAX_ADMINS) {
-      throw new AdminLimitReachedError();
-    }
-
     const inviteToken = randomBytes(32).toString("base64url");
     const tokenHash = hashInviteToken(inviteToken);
     const ttlMs = (input.ttlHours ?? DEFAULT_INVITE_TTL_HOURS) * 3_600_000;
     const expiresAt = new Date(Date.now() + ttlMs).toISOString();
 
-    const invite = await this.userStore.createInvite({
+    const invite = await this.userStore.createInviteAtomic({
       tokenHash,
       email,
       createdBy: input.createdBy,
       expiresAt,
+      maxAdmins: MAX_ADMINS,
     });
 
     const path = `/accept-invite?token=${encodeURIComponent(inviteToken)}`;

@@ -109,11 +109,14 @@ export function sanitizeRedirect(
 ): string {
   if (!raw) return fallback;
   const trimmed = raw.trim();
-  if (
-    trimmed.startsWith("/") &&
-    !trimmed.startsWith("//") &&
-    !trimmed.startsWith("/\\")
-  ) {
+  // Reject ASCII control chars (tabs/newlines/nulls) and backslashes that routers/URL parsers strip or normalize
+  for (let i = 0; i < trimmed.length; i++) {
+    const code = trimmed.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f || code === 0x5c) {
+      return fallback;
+    }
+  }
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
     return trimmed;
   }
   return fallback;

@@ -291,7 +291,10 @@ export class PredictionsService {
     if (!match) {
       throw new PredictionNotFoundError(`Match not found: ${matchId}`);
     }
-    const useSeason = scope === "season" && Boolean(match.tournamentId);
+    const useSeason =
+      scope === "season" &&
+      Boolean(match.tournamentId) &&
+      match.tournamentId !== "standalone";
     const entries = useSeason
       ? await this.store.getSeasonLeaderboard(match.id, match.tournamentId!)
       : await this.store.getLeaderboard(match.id, match.cycle);

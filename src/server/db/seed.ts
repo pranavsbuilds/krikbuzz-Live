@@ -91,6 +91,12 @@ export async function seedAdminUserFromEnv(
   const email = env.ADMIN_EMAIL?.trim().toLowerCase();
   const password = env.ADMIN_PASSWORD;
   if (!email || !password) return;
+  if (email.length > 254 || password.length > 128) {
+    console.error(
+      "[seed] Skipping root admin sync: ADMIN_EMAIL (>254) or ADMIN_PASSWORD (>128) exceeds login length limits.",
+    );
+    return;
+  }
 
   const emailRes = await pool.query(
     `SELECT id, email, password_hash, role, is_root_admin
@@ -189,6 +195,12 @@ export async function seedAdminUserInStore(
   const email = env.ADMIN_EMAIL?.trim().toLowerCase();
   const password = env.ADMIN_PASSWORD;
   if (!email || !password) return null;
+  if (email.length > 254 || password.length > 128) {
+    console.error(
+      "[seed] Skipping root admin sync: ADMIN_EMAIL (>254) or ADMIN_PASSWORD (>128) exceeds login length limits.",
+    );
+    return null;
+  }
 
   const emailOwner = await store.findByEmail(email);
   if (emailOwner && !isRootAdminRow(emailOwner)) {

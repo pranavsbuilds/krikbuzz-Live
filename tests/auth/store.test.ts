@@ -626,4 +626,48 @@ describe("M1.1: env-only root admin seed & no-fan-promotion rule", () => {
     expect(insertQuery?.params?.[0]).not.toBe(ROOT_ADMIN_SEED_ID);
     expect(insertQuery?.params?.[1]).toBe("newroot@krikbuzz.test");
   });
+
+  it("createInviteAtomic enforces MAX_ADMINS under concurrent invite creation", async () => {
+    const store = new MemoryUserStore();
+    const root = await store.createUser({
+      id: ROOT_ADMIN_SEED_ID,
+      email: "root@krikbuzz.test",
+      passwordHash: "root-hash",
+      name: "Root",
+      role: "admin",
+      isRootAdmin: true,
+    });
+    const future = "2026-12-26T12:00:00.000Z";
+    const now = "2026-12-25T12:00:00.000Z";
+
+    // 1 root + 4 concurrent createInviteAtomic calls -> only 3 succeed (total 4), 4th hits AdminLimitReachedError
+    const results = await Promise.allSettled(
+      ["a", "b", "c", "d"].map((k) =>
+        store.createInviteAtomic({
+          tokenHash: sha256(`atomic-${k}`),
+          createdBy: root.id,
+          expiresAt: future,
+          nowIso: now,
+        }),
+      ),
+    );
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(
+      MAX_ADMINS - 1,
+    );
+    const rejected = results.filter((r) => r.status === "rejected");
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0]?.reason).toBeInstanceOf(AdminLimitReachedError);
+  });
+
+  it("seedAdminUserInStore skips env credentials exceeding login length limits", async () => {
+    const store = new MemoryUserStore();
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await seedAdminUserInStore(store, {
+      ADMIN_EMAIL: "root@krikbuzz.test",
+      ADMIN_PASSWORD: `${"A".repeat(128)}1`,
+    });
+    expect(res).toBeNull();
+    expect(errorSpy).toHaveBeenCalledOnce();
+    expect(await store.findRootAdmin()).toBeNull();
+  });
 });

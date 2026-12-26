@@ -45,6 +45,8 @@ describe("auth-validation guardrails", () => {
     expect(sanitizeRedirect("/?tab=predict")).toBe("/?tab=predict");
     expect(sanitizeRedirect("//evil.com")).toBe("/");
     expect(sanitizeRedirect("/\\evil.com")).toBe("/");
+    expect(sanitizeRedirect("/\t/attacker.example")).toBe("/");
+    expect(sanitizeRedirect("/\n/attacker.example")).toBe("/");
     expect(sanitizeRedirect("https://evil.com")).toBe("/");
     expect(sanitizeRedirect(null, "/admin")).toBe("/admin");
     expect(sanitizeRedirect("", "/login")).toBe("/login");

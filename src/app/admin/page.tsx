@@ -71,14 +71,17 @@ export default function AdminPage() {
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionError, setSessionError] = useState<string | null>(null);
 
   const [match, setMatch] = useState<MatchSummary | null>(null);
+  const [matchError, setMatchError] = useState<string | null>(null);
   const [simNotice, setSimNotice] = useState<string | null>(null);
   const [stepping, setStepping] = useState(false);
 
   const [admins, setAdmins] = useState<PublicAdmin[]>([]);
   const [pendingInvites, setPendingInvites] = useState<PendingInvite[]>([]);
   const [maxAdmins, setMaxAdmins] = useState(4);
+  const [directoryError, setDirectoryError] = useState<string | null>(null);
   const [inviteEmail, setInviteEmail] = useState("");
   const [createdInviteUrl, setCreatedInviteUrl] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -95,8 +98,11 @@ export default function AdminPage() {
   }, []);
 
   const loadMatch = useCallback(async () => {
+    setMatchError(null);
     const res = await fetch("/api/matches");
-    if (!res.ok) return;
+    if (!res.ok) {
+      throw new Error("Could not load match status.");
+    }
     const data = (await res.json()) as { matches?: MatchSummary[] };
     const demo = (data.matches ?? []).find((m) => m.id === "demo") ?? data.matches?.[0] ?? null;
     setMatch(demo);
@@ -104,6 +110,7 @@ export default function AdminPage() {
 
   const loadAdminDirectory = useCallback(
     async (authToken: string) => {
+      setDirectoryError(null);
       const res = await fetch("/api/admin/admins", {
         headers: { Authorization: `Bearer ${authToken}` },
       });
@@ -111,7 +118,9 @@ export default function AdminPage() {
         clearAuth();
         return;
       }
-      if (!res.ok) return;
+      if (!res.ok) {
+        throw new Error("Could not load admin directory.");
+      }
       const data = (await res.json()) as {
         admins?: PublicAdmin[];
         pendingInvites?: PendingInvite[];
@@ -124,49 +133,68 @@ export default function AdminPage() {
     [clearAuth],
   );
 
-  useEffect(() => {
-    let active = true;
+  const verifySession = useCallback(async () => {
+    setLoading(true);
+    setSessionError(null);
     const stored =
       typeof window !== "undefined"
         ? window.localStorage.getItem(TOKEN_STORAGE_KEY)
         : null;
 
     if (!stored) {
+      setToken(null);
+      setUser(null);
       setLoading(false);
       return;
     }
 
     setToken(stored);
-    fetch("/api/auth/me", {
-      headers: { Authorization: `Bearer ${stored}` },
-    })
-      .then(async (res) => {
-        if (!active) return;
-        if (!res.ok) {
-          clearAuth();
-          return;
-        }
-        const data = (await res.json()) as { user?: AuthUser };
-        const loadedUser = data.user ?? null;
-        setUser(loadedUser);
-        if (loadedUser?.role === "admin") {
-          await loadMatch();
-          if (loadedUser.isRootAdmin) {
-            await loadAdminDirectory(stored);
-          }
-        }
-      })
-      .catch(() => {
-        // Keep current screen on transient error
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+    try {
+      const res = await fetch("/api/auth/me", {
+        headers: { Authorization: `Bearer ${stored}` },
       });
-
-    return () => {
-      active = false;
-    };
+      if (res.status === 401) {
+        clearAuth();
+        return;
+      }
+      if (!res.ok) {
+        setSessionError("Could not verify admin session due to a server error.");
+        return;
+      }
+      const data = (await res.json()) as { user?: AuthUser };
+      const loadedUser = data.user ?? null;
+      setUser(loadedUser);
+      if (loadedUser?.role === "admin") {
+        const tasks: Array<Promise<void>> = [
+          loadMatch().catch((err) => {
+            setMatchError(
+              err instanceof Error ? err.message : "Could not load match status.",
+            );
+          }),
+        ];
+        if (loadedUser.isRootAdmin) {
+          tasks.push(
+            loadAdminDirectory(stored).catch((err) => {
+              setDirectoryError(
+                err instanceof Error
+                  ? err.message
+                  : "Could not load admin directory.",
+              );
+            }),
+          );
+        }
+        await Promise.allSettled(tasks);
+      }
+    } catch {
+      setSessionError("Network error while verifying admin session.");
+    } finally {
+      setLoading(false);
+    }
   }, [clearAuth, loadAdminDirectory, loadMatch]);
+
+  useEffect(() => {
+    void verifySession();
+  }, [verifySession]);
 
   const handleSimulate = async (scenario: string) => {
     if (!token) return;
@@ -279,6 +307,10 @@ export default function AdminPage() {
         return;
       }
       await loadAdminDirectory(token);
+    } catch {
+      setAdminNotice(
+        "Network error while revoking invite — result is uncertain. Please refresh to verify.",
+      );
     } finally {
       setBusyAdminAction(false);
     }
@@ -308,6 +340,10 @@ export default function AdminPage() {
       }
       setConfirmDeleteId(null);
       await loadAdminDirectory(token);
+    } catch {
+      setAdminNotice(
+        "Network error while deleting admin — result is uncertain. Please refresh to verify.",
+      );
     } finally {
       setBusyAdminAction(false);
     }
@@ -346,7 +382,34 @@ export default function AdminPage() {
           </section>
         )}
 
-        {!loading && (!user || user.role !== "admin") && (
+        {!loading && sessionError && (
+          <section className="card">
+            <h1 style={{ fontSize: "1.1rem", marginBottom: "0.35rem" }}>
+              Session Verification Failed
+            </h1>
+            <p role="alert" className="muted" style={{ color: "#fca5a5", marginBottom: "0.85rem" }}>
+              {sessionError}
+            </p>
+            <div className="state-actions">
+              <button
+                type="button"
+                className="pill-btn pill-btn-active"
+                onClick={() => void verifySession()}
+              >
+                Retry Verification
+              </button>
+              <Link
+                href="/"
+                className="pill-btn"
+                style={{ textDecoration: "none" }}
+              >
+                Back to Match
+              </Link>
+            </div>
+          </section>
+        )}
+
+        {!loading && !sessionError && (!user || user.role !== "admin") && (
           <section className="card">
             <h1 style={{ fontSize: "1.1rem", marginBottom: "0.35rem" }}>
               Admin Access Required
@@ -385,7 +448,29 @@ export default function AdminPage() {
                 </span>
               </div>
 
-              {match ? (
+              {matchError ? (
+                <div style={{ marginBottom: "0.75rem" }}>
+                  <p role="alert" className="muted" style={{ color: "#fca5a5" }}>
+                    {matchError}
+                  </p>
+                  <button
+                    type="button"
+                    className="mini-btn"
+                    style={{ marginTop: "0.35rem" }}
+                    onClick={() =>
+                      void loadMatch().catch((err) =>
+                        setMatchError(
+                          err instanceof Error
+                            ? err.message
+                            : "Could not load match status.",
+                        ),
+                      )
+                    }
+                  >
+                    Retry Match Load
+                  </button>
+                </div>
+              ) : match ? (
                 <div style={{ marginBottom: "0.75rem" }}>
                   <p style={{ fontWeight: 700, fontSize: "0.95rem" }}>{match.title}</p>
                   <p className="muted">
@@ -483,6 +568,31 @@ export default function AdminPage() {
                       onClick={() => void handleCopyInvite()}
                     >
                       {copied ? "Copied" : "Copy Link"}
+                    </button>
+                  </div>
+                )}
+
+                {directoryError && (
+                  <div style={{ marginBottom: "0.75rem" }}>
+                    <p role="alert" className="muted" style={{ color: "#fca5a5" }}>
+                      {directoryError}
+                    </p>
+                    <button
+                      type="button"
+                      className="mini-btn"
+                      style={{ marginTop: "0.35rem" }}
+                      onClick={() => {
+                        if (!token) return;
+                        void loadAdminDirectory(token).catch((err) =>
+                          setDirectoryError(
+                            err instanceof Error
+                              ? err.message
+                              : "Could not load admin directory.",
+                          ),
+                        );
+                      }}
+                    >
+                      Retry Directory Load
                     </button>
                   </div>
                 )}
