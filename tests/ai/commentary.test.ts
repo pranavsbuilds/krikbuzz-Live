@@ -422,6 +422,7 @@ describe("BS-M5 / M6: createCommentaryGenerator", () => {
 
     const geminiPreferred = createCommentaryGenerator({
       provider: "gemini",
+      groqApiKey: "",
       geminiApiKey: "",
       openrouterApiKey: "or-key",
       aiOutcomes: "all",
@@ -442,6 +443,7 @@ describe("BS-M5 / M6: createCommentaryGenerator", () => {
 
     const openrouterPreferred = createCommentaryGenerator({
       provider: "openrouter",
+      groqApiKey: "",
       openrouterApiKey: "",
       geminiApiKey: "gem-key",
       aiOutcomes: "all",
@@ -654,6 +656,7 @@ describe("BS-M5 / M6: createCommentaryGenerator", () => {
       // Explicit empty config overrides must still disable the provider even when env aliases exist
       const disabledGen = createCommentaryGenerator({
         provider: "gemini",
+        groqApiKey: "",
         geminiApiKey: "",
         openrouterApiKey: "",
         aiOutcomes: "all",
