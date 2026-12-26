@@ -14,6 +14,7 @@ import type {
   FixtureRecord,
   TournamentRecord,
   TournamentRound,
+  TournamentStatus,
 } from "../simulator/tournament.js";
 
 export interface WsBallMessage {
@@ -143,7 +144,7 @@ export interface WsWatchStateTournamentSummary {
   id: string;
   seasonNumber: number;
   seasonLabel: string;
-  status: "live" | "completed";
+  status: TournamentStatus;
   championTeamId: string | null;
   championTeamName: string | null;
 }

@@ -468,12 +468,20 @@ describe("M2: Live-only default, MAX_REPLAY_BALLS cap, and 4-case cycle-scoped r
       expect(tourRes.status).toBe(200);
       const tourJson = (await tourRes.json()) as {
         season: { id: string };
-        upcoming: Array<{ seasonNumber: number; status: string }>;
+        upcoming: Array<{
+          seasonNumber: number;
+          status: string;
+          fixtures: Array<{ round: string; teamA: { shortName: string }; teamB: { shortName: string } }>;
+        }>;
       };
       expect(tourJson.season.id).toBe("ipl-2027-s1");
-      expect(tourJson.upcoming.length).toBeGreaterThanOrEqual(5);
-      expect(tourJson.upcoming.map((u) => u.seasonNumber)).toEqual([2, 3, 4, 5, 6]);
+      expect(tourJson.upcoming).toHaveLength(4);
+      expect(tourJson.upcoming.map((u) => u.seasonNumber)).toEqual([2, 3, 4, 5]);
       expect(tourJson.upcoming.every((u) => u.status === "upcoming")).toBe(true);
+      for (const up of tourJson.upcoming) {
+        expect(up.fixtures).toHaveLength(4);
+        expect(up.fixtures.every((f) => f.round === "QF" && f.teamA.shortName && f.teamB.shortName)).toBe(true);
+      }
 
       const missingTourRes = await fetch(`${baseUrl}/api/tournament?id=does-not-exist`);
       expect(missingTourRes.status).toBe(404);

@@ -31,12 +31,16 @@ CREATE TABLE IF NOT EXISTS tournaments (
   id                  TEXT PRIMARY KEY,
   season_number       INTEGER NOT NULL,
   season_label        TEXT NOT NULL,
-  status              TEXT NOT NULL CHECK (status IN ('live', 'completed')),
+  status              TEXT NOT NULL CHECK (status IN ('live', 'completed', 'upcoming')),
   champion_team_id    TEXT,
   champion_team_name  TEXT,
   created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
   completed_at        TIMESTAMPTZ
 );
+
+ALTER TABLE tournaments DROP CONSTRAINT IF EXISTS tournaments_status_check;
+ALTER TABLE tournaments ADD CONSTRAINT tournaments_status_check
+  CHECK (status IN ('live', 'completed', 'upcoming'));
 
 CREATE TABLE IF NOT EXISTS tournament_fixtures (
   id               TEXT PRIMARY KEY,

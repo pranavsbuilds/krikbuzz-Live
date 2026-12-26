@@ -552,16 +552,45 @@ export class PgMatchStore implements MatchStore {
   async getTournamentSnapshot(): Promise<{
     activeSeason: { tournament: TournamentRecord; fixtures: FixtureRecord[] } | null;
     history: TournamentRecord[];
+    upcomingSeasons: Array<{ tournament: TournamentRecord; fixtures: FixtureRecord[] }>;
   }> {
     const tRes = await this.pool.query(
       "SELECT * FROM tournaments ORDER BY season_number DESC",
     );
     const all = tRes.rows.map(mapTournamentRow);
-    const active = all.find((t) => t.status === "live") ?? all[0] ?? null;
+    const active =
+      all.find((t) => t.status === "live") ??
+      all.find((t) => t.status === "completed") ??
+      all[0] ??
+      null;
     const history = all.filter((t) => t.status === "completed");
+    const upcomingTournaments = all
+      .filter((t) => t.status === "upcoming")
+      .sort((a, b) => a.seasonNumber - b.seasonNumber);
+
+    const upcomingById = new Map<string, FixtureRecord[]>();
+    if (upcomingTournaments.length > 0) {
+      const ufRes = await this.pool.query(
+        `SELECT * FROM tournament_fixtures
+         WHERE tournament_id = ANY($1::text[])
+         ORDER BY CASE round WHEN 'QF' THEN 0 WHEN 'SF' THEN 1 ELSE 2 END, slot ASC`,
+        [upcomingTournaments.map((t) => t.id)],
+      );
+      for (const row of ufRes.rows) {
+        const mapped = mapFixtureRow(row);
+        const list = upcomingById.get(mapped.tournamentId) ?? [];
+        list.push(mapped);
+        upcomingById.set(mapped.tournamentId, list);
+      }
+    }
+
+    const upcomingSeasons = upcomingTournaments.map((t) => ({
+      tournament: t,
+      fixtures: upcomingById.get(t.id) ?? [],
+    }));
 
     if (!active) {
-      return { activeSeason: null, history };
+      return { activeSeason: null, history, upcomingSeasons };
     }
 
     const fRes = await this.pool.query(
@@ -577,6 +606,7 @@ export class PgMatchStore implements MatchStore {
         fixtures: fRes.rows.map(mapFixtureRow),
       },
       history,
+      upcomingSeasons,
     };
   }
 

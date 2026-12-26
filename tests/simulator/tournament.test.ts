@@ -5,6 +5,7 @@ import { resolveToss } from "../../src/server/modules/simulator/toss.js";
 import {
   advanceTournamentAfterFixture,
   createBootTournament,
+  createNextSeasonTournament,
   type FixtureRecord,
   type TournamentRecord,
 } from "../../src/server/modules/simulator/tournament.js";
@@ -129,5 +130,40 @@ describe("BS-M2: IPL 2027 tournament engine", () => {
     expect(currentFixture.round).toBe("QF");
     expect(currentFixture.slot).toBe(1);
     expect(tournaments.get("ipl-2027-s2")?.championTeamId).toBeTruthy();
+  });
+
+  it("promotes a pre-shuffled upcoming season on FINAL without re-shuffling QF1-QF4", () => {
+    const boot = createBootTournament();
+    const preNext = createNextSeasonTournament(2, undefined, { status: "upcoming" });
+    expect(preNext.tournament.status).toBe("upcoming");
+    expect(preNext.fixtures).toHaveLength(4);
+    expect(preNext.fixtures.every((f) => f.toss === null && f.status === "scheduled")).toBe(true);
+
+    const toss = boot.liveFixture.toss!;
+    const sim = fastSimulateMatch(boot.liveFixture.teamAId, boot.liveFixture.teamBId, toss, 5);
+    const res = advanceTournamentAfterFixture(
+      boot.tournament,
+      boot.fixtures,
+      boot.liveFixture.id,
+      {
+        winnerTeamId: sim.winnerTeamId!,
+        resultSummary: sim.resultSummary!,
+        innings1: sim.innings1Summary!,
+        innings2: sim.innings2Summary!,
+        toss,
+        cycle: 1,
+      },
+      undefined,
+      { tournament: preNext.tournament, fixtures: preNext.fixtures },
+    );
+
+    expect(res.seasonCompleted).toBe(true);
+    expect(res.promotedTournament?.id).toBe(preNext.tournament.id);
+    expect(res.promotedTournament?.status).toBe("live");
+    expect(res.createdFixtures).toEqual([]);
+    expect(res.nextFixture.id).toBe(preNext.firstFixture.id);
+    expect(res.nextFixture.teamAId).toBe(preNext.firstFixture.teamAId);
+    expect(res.nextFixture.teamBId).toBe(preNext.firstFixture.teamBId);
+    expect(res.nextFixture.toss).not.toBeNull();
   });
 });

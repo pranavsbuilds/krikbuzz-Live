@@ -123,4 +123,78 @@ describe("M3: watch-prefs helpers", () => {
     mem.set("krikbuzz.watchPrefs.v1", "{bad-json");
     expect(loadWatchPrefs(storage)).toEqual(createDefaultWatchPrefs());
   });
+
+  it("preserves queued Season 11 match through Season 9 end and Season 10, then wakes up on Season 11 QF2", () => {
+    const s9Fixtures: FixtureLite[] = [
+      { id: "s9-qf-4", tournamentId: "ipl-2027-s9", status: "live", cycle: 20 },
+      { id: "s9-final-1", tournamentId: "ipl-2027-s9", status: "scheduled", cycle: null },
+    ];
+    // Following Season 9 AND manually queueing Season 11 QF2
+    let prefs = toggleFollowTournament(
+      watchSingleMatch(createDefaultWatchPrefs(), {
+        tournamentId: "ipl-2027-s9",
+        cycle: 20,
+        fixtureId: "s9-qf-4",
+        lastSeq: 500,
+      }),
+      "ipl-2027-s9",
+      s9Fixtures,
+    );
+    prefs = toggleFixtureInQueue(prefs, "ipl-2027-s11", "s11-qf-2");
+    expect(prefs.tournamentId).toBe("ipl-2027-s9");
+    expect(prefs.queuedFixtureIds).toEqual(["s9-qf-4", "s9-final-1", "s11-qf-2"]);
+
+    // Clicking Watch Live on Season 9 drops Season 9 picks but keeps future Season 11 pick
+    const singleLive = watchSingleMatch(prefs, {
+      tournamentId: "ipl-2027-s9",
+      cycle: 20,
+      fixtureId: "s9-qf-4",
+      lastSeq: 500,
+    });
+    expect(singleLive.queuedFixtureIds).toEqual(["s11-qf-2"]);
+
+    // Season 9 ends -> Season 10 QF1 starts: Season 9 picks dropped, s11-qf-2 kept, feed paused
+    const s10Start = advanceOnMatchReset(prefs, {
+      tournamentId: "ipl-2027-s10",
+      fixtureId: "s10-qf-1",
+      cycle: 25,
+      lastSeq: 700,
+    });
+    expect(s10Start.switched).toBe(false);
+    expect(s10Start.seasonEnded).toBe(true);
+    expect(s10Start.prefs.tournamentId).toBeNull();
+    expect(s10Start.prefs.queuedFixtureIds).toEqual(["s11-qf-2"]);
+
+    // Season 11 QF1 starts: still paused waiting for QF2
+    const s11Qf1 = advanceOnMatchReset(s10Start.prefs, {
+      tournamentId: "ipl-2027-s11",
+      fixtureId: "s11-qf-1",
+      cycle: 32,
+      lastSeq: 900,
+    });
+    expect(s11Qf1.switched).toBe(false);
+    expect(s11Qf1.seasonEnded).toBe(false);
+    expect(s11Qf1.prefs.queuedFixtureIds).toEqual(["s11-qf-2"]);
+
+    // Season 11 QF2 starts: wakes up and switches automatically without falsely following Season 11
+    const s11Qf2 = advanceOnMatchReset(s11Qf1.prefs, {
+      tournamentId: "ipl-2027-s11",
+      fixtureId: "s11-qf-2",
+      cycle: 33,
+      lastSeq: 950,
+    });
+    expect(s11Qf2.switched).toBe(true);
+    expect(s11Qf2.seasonEnded).toBe(false);
+    expect(s11Qf2.prefs.watchedCycle).toBe(33);
+    expect(s11Qf2.prefs.watchedFixtureId).toBe("s11-qf-2");
+    expect(s11Qf2.prefs.tournamentId).toBeNull();
+  });
+
+  it("keeps upcoming-season picks when turning off Follow This Tournament", () => {
+    let prefs = toggleFollowTournament(createDefaultWatchPrefs(), "ipl-2027-s1", SEASON_1_FIXTURES);
+    prefs = toggleFixtureInQueue(prefs, "ipl-2027-s3", "s3-qf-1");
+    prefs = toggleFollowTournament(prefs, "ipl-2027-s1", SEASON_1_FIXTURES);
+    expect(prefs.queuedFixtureIds).toEqual(["s3-qf-1"]);
+    expect(prefs.tournamentId).toBeNull();
+  });
 });

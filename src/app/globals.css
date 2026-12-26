@@ -304,6 +304,67 @@ body {
   letter-spacing: 0.04em;
 }
 
+.upcoming-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.upcoming-season-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 0.6rem;
+  padding: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.upcoming-season-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.upcoming-qf-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.upcoming-qf-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.3rem;
+  padding: 0.3rem 0.4rem;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: 0.45rem;
+  min-width: 0;
+}
+
+.upcoming-qf-row-queued {
+  border-color: rgba(34, 197, 94, 0.55);
+}
+
+.upcoming-qf-label {
+  font-size: 0.68rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 359px) {
+  .upcoming-qf-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .fixture-teams {
   font-size: 0.78rem;
   font-weight: 600;

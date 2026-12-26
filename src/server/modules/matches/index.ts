@@ -151,13 +151,24 @@ export interface UpcomingTournamentPreview {
   format: string;
   teamsCount: number;
   fixturesCount: number;
+  fixtures?: Array<{
+    id: string;
+    tournamentId: string;
+    round: "QF" | "SF" | "FINAL";
+    slot: number;
+    status: "scheduled" | "live" | "completed";
+    cycle: number | null;
+    resultSummary: string | null;
+    teamA: ReturnType<typeof toTeamSummary>;
+    teamB: ReturnType<typeof toTeamSummary>;
+  }>;
 }
 
 export function buildUpcomingTournaments(
   currentSeasonNumber: number,
-  count = 5,
+  count = 4,
 ): UpcomingTournamentPreview[] {
-  const safeCount = Math.max(5, Math.floor(count));
+  const safeCount = Math.max(1, Math.floor(count));
   const list: UpcomingTournamentPreview[] = [];
   for (let i = 1; i <= safeCount; i++) {
     const seasonNumber = currentSeasonNumber + i;
@@ -172,6 +183,29 @@ export function buildUpcomingTournaments(
     });
   }
   return list;
+}
+
+function mapUpcomingFromSnapshot(
+  snapshot: Awaited<ReturnType<MatchStore["getTournamentSnapshot"]>>,
+  fallbackBaseSeasonNum: number,
+): UpcomingTournamentPreview[] {
+  if (snapshot.upcomingSeasons && snapshot.upcomingSeasons.length > 0) {
+    return snapshot.upcomingSeasons.map((u) => ({
+      id: u.tournament.id,
+      seasonNumber: u.tournament.seasonNumber,
+      seasonLabel: u.tournament.seasonLabel,
+      status: "upcoming",
+      format: "T5 Knockout",
+      teamsCount: 8,
+      fixturesCount: 7,
+      fixtures: u.fixtures.map((f) => ({
+        ...f,
+        teamA: toTeamSummary(getTeamById(f.teamAId)),
+        teamB: toTeamSummary(getTeamById(f.teamBId)),
+      })),
+    }));
+  }
+  return buildUpcomingTournaments(fallbackBaseSeasonNum, 4);
 }
 
 export function createTournamentRouter(
@@ -210,7 +244,7 @@ export function createTournamentRouter(
             })),
           },
           history: snapshot.history,
-          upcoming: buildUpcomingTournaments(baseSeasonNum, 5),
+          upcoming: mapUpcomingFromSnapshot(snapshot, baseSeasonNum),
         });
         return;
       }
@@ -229,7 +263,7 @@ export function createTournamentRouter(
             }
           : null,
         history: snapshot.history,
-        upcoming: buildUpcomingTournaments(baseSeasonNum, 5),
+        upcoming: mapUpcomingFromSnapshot(snapshot, baseSeasonNum),
       });
     } catch (err) {
       console.error("GET /api/tournament error:", err);

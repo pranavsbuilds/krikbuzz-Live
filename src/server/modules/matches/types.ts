@@ -244,6 +244,10 @@ export interface MatchStore {
       fixtures: FixtureRecord[];
     } | null;
     history: TournamentRecord[];
+    upcomingSeasons?: Array<{
+      tournament: TournamentRecord;
+      fixtures: FixtureRecord[];
+    }>;
   }>;
   withTransaction<T>(fn: (tx: MatchStoreTransaction) => Promise<T>): Promise<T>;
   upsertMatch(match: MatchRecord): Promise<void>;

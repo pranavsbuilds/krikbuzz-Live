@@ -91,10 +91,34 @@ export function saveWatchPrefs(
   }
 }
 
+function seasonNumberFromTournamentId(tournamentId: string | null): number | null {
+  if (!tournamentId) return null;
+  const match = /s(\d+)$/.exec(tournamentId);
+  return match ? Number(match[1]) : null;
+}
+
+function seasonNumberFromFixtureId(fixtureId: string): number | null {
+  const match = /^s(\d+)-/.exec(fixtureId);
+  return match ? Number(match[1]) : null;
+}
+
+export function fixtureBelongsToTournament(fixtureId: string, tournamentId: string): boolean {
+  const tNum = seasonNumberFromTournamentId(tournamentId);
+  const fNum = seasonNumberFromFixtureId(fixtureId);
+  if (tNum !== null && fNum !== null) return fNum === tNum;
+  return fNum === null;
+}
+
+function isFutureSeasonFixture(fixtureId: string, referenceTournamentId: string | null): boolean {
+  const fNum = seasonNumberFromFixtureId(fixtureId);
+  const tNum = seasonNumberFromTournamentId(referenceTournamentId);
+  return fNum !== null && tNum !== null && fNum > tNum;
+}
+
 /**
  * Toggles "Follow this tournament":
- * - When turned ON, selects all remaining (non-completed) fixtures in that season.
- * - When turned OFF, returns to single-match watch mode and clears the queue.
+ * - When turned ON, unions all remaining (non-completed) fixtures in that season into the queue.
+ * - When turned OFF, removes only that season's fixtures while keeping upcoming-season picks.
  */
 export function toggleFollowTournament(
   prefs: WatchPrefs,
@@ -102,48 +126,70 @@ export function toggleFollowTournament(
   fixtures: FixtureLite[],
 ): WatchPrefs {
   const isCurrentlyFollowing =
-    prefs.mode === "tournament" && prefs.tournamentId === tournamentId;
+    prefs.mode === "tournament" &&
+    prefs.tournamentId === tournamentId &&
+    prefs.queuedFixtureIds.some((id) => fixtureBelongsToTournament(id, tournamentId));
 
   if (isCurrentlyFollowing) {
+    const remainingOther = prefs.queuedFixtureIds.filter(
+      (id) => !fixtureBelongsToTournament(id, tournamentId),
+    );
     return {
       ...prefs,
-      mode: "watch",
-      queuedFixtureIds: [],
+      mode: remainingOther.length > 0 ? "tournament" : "watch",
+      tournamentId: remainingOther.length > 0 ? null : prefs.tournamentId,
+      queuedFixtureIds: remainingOther,
     };
   }
 
   const remaining = fixtures
     .filter((f) => f.tournamentId === tournamentId && f.status !== "completed")
     .map((f) => f.id);
+  const nextQueue = Array.from(
+    new Set([
+      ...prefs.queuedFixtureIds.filter((id) => !fixtureBelongsToTournament(id, tournamentId)),
+      ...remaining,
+    ]),
+  );
 
   return {
     ...prefs,
-    mode: remaining.length > 0 ? "tournament" : "watch",
-    tournamentId,
-    queuedFixtureIds: remaining,
+    mode: nextQueue.length > 0 ? "tournament" : "watch",
+    tournamentId: remaining.length > 0 ? tournamentId : prefs.tournamentId,
+    queuedFixtureIds: nextQueue,
   };
 }
 
 /**
- * Toggles a single fixture in the fan's season queue.
- * Unchecking the last remaining fixture drops cleanly back to single-match watch mode.
+ * Toggles a single fixture in the fan's queue across current or upcoming seasons.
+ * Never wipes queued fixtures belonging to other seasons.
  */
 export function toggleFixtureInQueue(
   prefs: WatchPrefs,
   tournamentId: string,
   fixtureId: string,
 ): WatchPrefs {
-  const baseQueue =
-    prefs.tournamentId === tournamentId ? prefs.queuedFixtureIds : [];
-  const exists = baseQueue.includes(fixtureId);
+  const exists = prefs.queuedFixtureIds.includes(fixtureId);
   const nextQueue = exists
-    ? baseQueue.filter((id) => id !== fixtureId)
-    : [...baseQueue, fixtureId];
+    ? prefs.queuedFixtureIds.filter((id) => id !== fixtureId)
+    : [...prefs.queuedFixtureIds, fixtureId];
+
+  const hasCurrentSeasonPick =
+    prefs.tournamentId !== null &&
+    nextQueue.some((id) => fixtureBelongsToTournament(id, prefs.tournamentId!));
+  const nextTournamentId =
+    prefs.tournamentId === null
+      ? tournamentId
+      : hasCurrentSeasonPick || !exists
+        ? prefs.tournamentId
+        : nextQueue.length === 0
+          ? prefs.tournamentId
+          : null;
 
   return {
     ...prefs,
     mode: nextQueue.length > 0 ? "tournament" : "watch",
-    tournamentId,
+    tournamentId: nextTournamentId,
     queuedFixtureIds: nextQueue,
   };
 }
@@ -157,6 +203,9 @@ export function watchSingleMatch(
     lastSeq: number;
   },
 ): WatchPrefs {
+  const keptFutureQueue = prefs.queuedFixtureIds.filter((id) =>
+    ctx.tournamentId ? isFutureSeasonFixture(id, ctx.tournamentId) : false,
+  );
   return {
     ...prefs,
     mode: "watch",
@@ -164,7 +213,7 @@ export function watchSingleMatch(
     watchedCycle: ctx.cycle,
     watchedFixtureId: ctx.fixtureId,
     lastSeq: Math.max(0, ctx.lastSeq),
-    queuedFixtureIds: [],
+    queuedFixtureIds: keptFutureQueue,
   };
 }
 
@@ -189,15 +238,14 @@ export function shouldFollowFixture(
   prefs: WatchPrefs,
   next: { tournamentId: string | null; fixtureId: string | null },
 ): boolean {
-  if (prefs.mode !== "tournament") return false;
-  if (!prefs.tournamentId || next.tournamentId !== prefs.tournamentId) return false;
   if (!next.fixtureId) return false;
   return prefs.queuedFixtureIds.includes(next.fixtureId);
 }
 
 /**
  * Resolves what should happen when the live `demo` stream rolls over to a new match cycle.
- * Never auto-jumps into a new season when following only the current tournament.
+ * Never auto-follows an entire new season, but keeps manually queued future-season fixtures
+ * so the feed pauses across skipped seasons and wakes up when a queued match starts.
  */
 export function advanceOnMatchReset(
   prefs: WatchPrefs,
@@ -208,32 +256,39 @@ export function advanceOnMatchReset(
     lastSeq?: number;
   },
 ): { prefs: WatchPrefs; switched: boolean; seasonEnded: boolean } {
-  if (
-    prefs.tournamentId &&
-    next.tournamentId &&
-    next.tournamentId !== prefs.tournamentId
-  ) {
-    return {
-      prefs: {
-        ...prefs,
-        mode: "watch",
-        queuedFixtureIds: [],
-      },
-      switched: false,
-      seasonEnded: true,
-    };
-  }
+  const seasonChanged = Boolean(
+    prefs.tournamentId && next.tournamentId && next.tournamentId !== prefs.tournamentId,
+  );
+  const prunedQueue = seasonChanged
+    ? prefs.queuedFixtureIds.filter((id) => !fixtureBelongsToTournament(id, prefs.tournamentId!))
+    : prefs.queuedFixtureIds;
 
   if (shouldFollowFixture(prefs, next)) {
     return {
       prefs: {
         ...prefs,
+        mode: prunedQueue.length > 0 ? "tournament" : prefs.mode,
+        tournamentId: seasonChanged ? null : prefs.tournamentId,
+        queuedFixtureIds: prunedQueue,
         watchedCycle: next.cycle,
         watchedFixtureId: next.fixtureId,
         lastSeq: next.lastSeq ?? prefs.lastSeq,
       },
       switched: true,
       seasonEnded: false,
+    };
+  }
+
+  if (seasonChanged) {
+    return {
+      prefs: {
+        ...prefs,
+        mode: prunedQueue.length > 0 ? "tournament" : "watch",
+        tournamentId: null,
+        queuedFixtureIds: prunedQueue,
+      },
+      switched: false,
+      seasonEnded: true,
     };
   }
 

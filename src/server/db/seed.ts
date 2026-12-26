@@ -9,7 +9,12 @@ import {
 import type { MatchRecord, MatchStore } from "../modules/matches/types.js";
 import { createInitialMatchState } from "../modules/simulator/engine.js";
 import { getTeamById, loadTeamSheet } from "../modules/simulator/teams.js";
-import { createBootTournament } from "../modules/simulator/tournament.js";
+import {
+  UPCOMING_SEASONS_BUFFER,
+  createBootTournament,
+  createNextSeasonTournament,
+  makeTournamentId,
+} from "../modules/simulator/tournament.js";
 
 export const DEMO_MATCH_ID = "demo";
 
@@ -24,13 +29,39 @@ function isRootAdminRow(row: {
 }
 
 /**
+ * Ensures `count` (default 4) pre-shuffled upcoming seasons exist after `liveSeasonNumber`.
+ * Idempotent: skips any upcoming season that is already persisted.
+ */
+export async function ensureUpcomingSeasons(
+  store: MatchStore,
+  liveSeasonNumber: number,
+  count: number = UPCOMING_SEASONS_BUFFER,
+): Promise<void> {
+  for (let offset = 1; offset <= count; offset++) {
+    const seasonNumber = liveSeasonNumber + offset;
+    const id = makeTournamentId(seasonNumber);
+    const existing = await store.getTournamentById(id);
+    if (existing) continue;
+    const upcoming = createNextSeasonTournament(seasonNumber, undefined, {
+      status: "upcoming",
+    });
+    await store.upsertTournament(upcoming.tournament, upcoming.fixtures);
+  }
+}
+
+/**
  * Idempotently seeds the demo match starting LIVE in the IPL 2027 FINAL
- * (with QF1-QF4 and SF1-SF2 fast-simulated via the shared delivery engine).
+ * (with QF1-QF4 and SF1-SF2 fast-simulated via the shared delivery engine),
+ * and ensures the next 4 upcoming seasons have pre-shuffled QF1-QF4 fixtures.
  * Never overwrites an already-existing demo match.
  */
 export async function seedDemoMatch(store: MatchStore): Promise<MatchRecord> {
   const existing = await store.getMatch(DEMO_MATCH_ID);
   if (existing) {
+    const snap = await store.getTournamentSnapshot();
+    if (snap.activeSeason) {
+      await ensureUpcomingSeasons(store, snap.activeSeason.tournament.seasonNumber);
+    }
     return existing;
   }
 
@@ -74,6 +105,7 @@ export async function seedDemoMatch(store: MatchStore): Promise<MatchRecord> {
 
   await store.upsertTournament(tournament, fixtures);
   await store.upsertMatch(match);
+  await ensureUpcomingSeasons(store, tournament.seasonNumber);
   return match;
 }
 

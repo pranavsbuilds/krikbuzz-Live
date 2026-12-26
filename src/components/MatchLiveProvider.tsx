@@ -193,7 +193,7 @@ export interface MatchLiveContextValue {
   watchLive: () => Promise<void>;
   followNewSeason: () => Promise<void>;
   toggleFollowSeason: () => void;
-  toggleFixtureQueue: (fixtureId: string) => void;
+  toggleFixtureQueue: (fixtureId: string, tournamentId?: string) => void;
   startReplay: (cycle: number, sinceSeq: number) => Promise<void>;
   watchFixture: (fixture: QueueFixture) => void;
   toggleReplayPlaying: () => void;
@@ -493,10 +493,19 @@ export function MatchLiveProvider({ matchId = "demo", children }: { matchId?: st
           } else if (decision.prefs.watchedCycle !== null) {
             const teamA = msg.teamA as QueueTeamSummary | undefined;
             const teamB = msg.teamB as QueueTeamSummary | undefined;
+            const hasQueued = decision.prefs.queuedFixtureIds.length > 0;
             if (decision.seasonEnded) {
-              setFrozenBanner("Your followed tournament has ended. Tap Watch Live to join the new season.");
+              setFrozenBanner(
+                hasQueued
+                  ? "Your followed tournament has ended. Feed paused until your queued match goes live."
+                  : "Your followed tournament has ended. Tap Watch Live to join the new season.",
+              );
             } else if (teamA && teamB) {
-              setFrozenBanner(`Live now: ${teamA.shortName} vs ${teamB.shortName} — staying on your current match.`);
+              setFrozenBanner(
+                hasQueued
+                  ? `Live now: ${teamA.shortName} vs ${teamB.shortName} — waiting for your queued match.`
+                  : `Live now: ${teamA.shortName} vs ${teamB.shortName} — staying on your current match.`,
+              );
             }
             if (live) {
               setFrozenHeader((prev) => prev ?? {
@@ -620,12 +629,21 @@ export function MatchLiveProvider({ matchId = "demo", children }: { matchId?: st
             lastSeq: match.lastSeq,
           });
           commitPrefs(decision.prefs);
+          const hasQueued = decision.prefs.queuedFixtureIds.length > 0;
           if (decision.switched) {
             clearViewState();
           } else if (decision.seasonEnded) {
-            setFrozenBanner("Your followed tournament has ended. Tap Watch Live to join the new season.");
+            setFrozenBanner(
+              hasQueued
+                ? "Your followed tournament has ended. Feed paused until your queued match goes live."
+                : "Your followed tournament has ended. Tap Watch Live to join the new season.",
+            );
           } else {
-            setFrozenBanner(`Live now: ${match.teamA.shortName} vs ${match.teamB.shortName} — staying on your current match.`);
+            setFrozenBanner(
+              hasQueued
+                ? `Live now: ${match.teamA.shortName} vs ${match.teamB.shortName} — waiting for your queued match.`
+                : `Live now: ${match.teamA.shortName} vs ${match.teamB.shortName} — staying on your current match.`,
+            );
           }
           for (const listener of listenersRef.current) {
             try {
@@ -741,13 +759,16 @@ export function MatchLiveProvider({ matchId = "demo", children }: { matchId?: st
   }, [commitPrefs]);
 
   const toggleFixtureQueue = useCallback(
-    (fixtureId: string) => {
+    (fixtureId: string, tournamentId?: string) => {
       const active = seasonRef.current;
-      if (!active) return;
-      const next = toggleFixtureInQueue(prefsRef.current, active.id, fixtureId);
+      const targetTournamentId = tournamentId ?? active?.id;
+      if (!targetTournamentId) return;
+      const next = toggleFixtureInQueue(prefsRef.current, targetTournamentId, fixtureId);
       const live = liveMatchRef.current;
-      const fixture = active.fixtures.find((f) => f.id === fixtureId);
+      const isCurrentSeason = active && targetTournamentId === active.id;
+      const fixture = isCurrentSeason ? active.fixtures.find((f) => f.id === fixtureId) : undefined;
       if (
+        isCurrentSeason &&
         next.queuedFixtureIds.includes(fixtureId) &&
         fixture?.status === "live" &&
         live &&

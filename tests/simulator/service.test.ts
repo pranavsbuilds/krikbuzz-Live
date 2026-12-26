@@ -215,4 +215,39 @@ describe("BS-M7: SimulatorService", () => {
     expect(events.filter((e) => e.type === "ball").length).toBeGreaterThanOrEqual(2);
     expect(loop.isRunning()).toBe(false);
   });
+
+  it("maintains 4 pre-shuffled upcoming seasons and shuffles only 1 new season on FINAL rollover", async () => {
+    const store = new MemoryMatchStore();
+    await seedDemoMatch(store);
+
+    const initialSnap = await store.getTournamentSnapshot();
+    const initialUpcoming = initialSnap.upcomingSeasons ?? [];
+    expect(initialUpcoming.map((u) => u.tournament.seasonNumber)).toEqual([2, 3, 4, 5]);
+    const preShuffledS2Pairs = initialUpcoming[0].fixtures.map((f) => [f.id, f.teamAId, f.teamBId]);
+
+    const service = new SimulatorService({
+      store,
+      broadcast: () => {},
+      commentaryGenerator: async () => ({ commentary: "Tick", source: "fallback" }),
+      defaultPreOverPauseTicks: 0,
+    });
+
+    // End Season 1 FINAL quickly (10 wickets inn 1, then 4 runs inn 2)
+    for (let i = 0; i < 10; i++) {
+      await service.stepMatch(DEMO_MATCH_ID, "wicket");
+    }
+    await service.stepMatch(DEMO_MATCH_ID, "dot"); // new_innings transition
+    await service.stepMatch(DEMO_MATCH_ID, "4"); // Season 1 FINAL ends
+    await service.flushCommentary();
+
+    const afterSnap = await store.getTournamentSnapshot();
+    expect(afterSnap.activeSeason?.tournament.seasonNumber).toBe(2);
+    expect(afterSnap.activeSeason?.tournament.status).toBe("live");
+    // Promoted Season 2 preserves its exact pre-shuffled QF1-QF4 matchups and rolls QF1 toss
+    const promotedS2Pairs = (afterSnap.activeSeason?.fixtures ?? []).map((f) => [f.id, f.teamAId, f.teamBId]);
+    expect(promotedS2Pairs).toEqual(preShuffledS2Pairs);
+    expect(afterSnap.activeSeason?.fixtures[0].toss).not.toBeNull();
+    // Rolling buffer shifted by exactly 1: [3, 4, 5, 6]
+    expect((afterSnap.upcomingSeasons ?? []).map((u) => u.tournament.seasonNumber)).toEqual([3, 4, 5, 6]);
+  });
 });

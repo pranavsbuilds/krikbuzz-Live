@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMatchLive, type FeedBall } from "@/components/MatchLiveProvider";
 import { TournamentQueueBar } from "@/components/TournamentQueueBar";
+import { fixtureBelongsToTournament } from "@/lib/watch-prefs";
 import { groupBallsByOver } from "@/lib/ws-reconnect";
 
 function ballBadge(ball: FeedBall): { text: string; tone: string } {
@@ -50,7 +51,10 @@ export function MatchFeedPanel() {
   const overGroups = useMemo(() => groupBallsByOver(balls), [balls]);
 
   const isFollowingSeason = Boolean(
-    season && prefs.mode === "tournament" && prefs.tournamentId === season.id,
+    season &&
+      prefs.mode === "tournament" &&
+      prefs.tournamentId === season.id &&
+      prefs.queuedFixtureIds.some((id) => fixtureBelongsToTournament(id, season.id)),
   );
   const wsLabel =
     wsStatus === "open"

@@ -33,7 +33,14 @@ import {
 import { KeyedMutex } from "./mutex.js";
 import { getTeamById, toTeamSummary } from "./teams.js";
 import { resolveToss } from "./toss.js";
-import { advanceTournamentAfterFixture } from "./tournament.js";
+import {
+  UPCOMING_SEASONS_BUFFER,
+  advanceTournamentAfterFixture,
+  createNextSeasonTournament,
+  makeTournamentId,
+  type FixtureRecord,
+  type TournamentRecord,
+} from "./tournament.js";
 
 export class MatchNotFoundError extends Error {
   constructor(matchId: string) {
@@ -455,6 +462,16 @@ export class SimulatorService {
               const fixtures = await tx.getFixturesByTournament(currentMatch.tournamentId);
 
               if (tournament) {
+                const preNextT = await tx.getTournament(makeTournamentId(tournament.seasonNumber + 1));
+                const preNextFixtures =
+                  preNextT && preNextT.status === "upcoming"
+                    ? await tx.getFixturesByTournament(preNextT.id)
+                    : [];
+                const preShuffledNext =
+                  preNextT && preNextT.status === "upcoming" && preNextFixtures.length > 0
+                    ? { tournament: preNextT, fixtures: preNextFixtures }
+                    : null;
+
                 const adv = advanceTournamentAfterFixture(
                   tournament,
                   fixtures,
@@ -468,13 +485,34 @@ export class SimulatorService {
                     cycle: currentMatch.cycle,
                   },
                   this.rng,
+                  preShuffledNext,
                 );
 
+                const newUpcomingTournaments: TournamentRecord[] = [];
+                const newUpcomingFixtures: FixtureRecord[] = [];
+                if (adv.seasonCompleted) {
+                  for (let offset = 1; offset <= UPCOMING_SEASONS_BUFFER; offset++) {
+                    const sn = adv.nextTournament.seasonNumber + offset;
+                    const existing = await tx.getTournament(makeTournamentId(sn));
+                    if (!existing) {
+                      const created = createNextSeasonTournament(sn, this.rng, { status: "upcoming" });
+                      newUpcomingTournaments.push(created.tournament);
+                      newUpcomingFixtures.push(...created.fixtures);
+                    }
+                  }
+                }
+
                 await tx.applyTournamentMutation({
-                  updatedTournaments: [adv.tournament],
-                  createdTournaments: adv.seasonCompleted ? [adv.nextTournament] : [],
+                  updatedTournaments: adv.promotedTournament
+                    ? [adv.tournament, adv.promotedTournament]
+                    : [adv.tournament],
+                  createdTournaments: adv.seasonCompleted
+                    ? adv.promotedTournament
+                      ? newUpcomingTournaments
+                      : [adv.nextTournament, ...newUpcomingTournaments]
+                    : [],
                   updatedFixtures: adv.updatedFixtures,
-                  createdFixtures: adv.createdFixtures,
+                  createdFixtures: [...adv.createdFixtures, ...newUpcomingFixtures],
                 });
 
                 isFinal = adv.seasonCompleted;
