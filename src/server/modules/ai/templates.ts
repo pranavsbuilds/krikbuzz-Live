@@ -38,59 +38,89 @@ const DISMISSAL_PHRASE: Record<DismissalType, string> = {
 };
 
 /**
+ * Extracts a short display name (surname when multi-word) so commentary reads
+ * naturally underneath the feed card header ("Bowler to Batter").
+ */
+function shortName(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  return parts.length > 1 ? parts[parts.length - 1]! : (parts[0] ?? fullName);
+}
+
+/**
  * Multi-variant grounded template cache for common balls.
  * Zero AI cost/latency. Uses strictly supplied ball fields.
+ *
+ * Formatting rules:
+ * - No leading `{over}` (the feed header already shows `over.ball`).
+ * - No trailing `({score})` on routine balls (kept only for wickets).
+ * - Mix short names and name-free phrasing to avoid repeating the card header.
  */
 const VARIANTS: Record<CommentaryOutcomeKey, string[]> = {
   dot: [
-    "{over} Dot ball, {bowler} keeps {batter} quiet {score}.",
-    "{over} {bowler} to {batter}, no run {score}.",
-    "{over} Dot ball from {bowler} to {batter}, no runs scored {score}.",
+    "Dot ball, keeps {batterLast} quiet.",
+    "No run there, disciplined line from {bowlerLast}.",
+    "Dot ball — {batterLast} can't get it away.",
+    "No run, {bowlerLast} holds firm.",
+    "Tight delivery, no run added.",
   ],
   single: [
-    "{over} {batter} taps a single off {bowler} {score}.",
-    "{over} Single taken by {batter} off {bowler} {score}.",
-    "{over} Quick single for {batter} off {bowler} {score}.",
+    "{batterLast} takes a quick single.",
+    "Single taken off {bowlerLast}.",
+    "Quiet single to rotate strike.",
+    "{batterLast} picks up an easy single.",
+    "Just a single off {bowlerLast}.",
   ],
   two: [
-    "{over} {batter} works two runs off {bowler} {score}.",
-    "{over} Two runs for {batter} off {bowler} {score}.",
-    "{over} {batter} finds the gap and takes two runs off {bowler} {score}.",
+    "Two runs taken by {batterLast}.",
+    "Good running, {batterLast} picks up two runs.",
+    "Two runs off {bowlerLast}.",
+    "Pushed away nicely for two runs.",
+    "{batterLast} hustles back for two runs.",
   ],
   three: [
-    "{over} Good running, {batter} takes three off {bowler} {score}.",
-    "{over} Three runs for {batter} off {bowler} {score}.",
-    "{over} {batter} runs hard and takes three off {bowler} {score}.",
+    "Good running, {batterLast} takes three.",
+    "Three runs off {bowlerLast}.",
+    "{batterLast} runs hard for three.",
+    "Three well-run runs here.",
   ],
   four: [
-    "{over} FOUR! {batter} drives {bowler} to the boundary {score}.",
-    "{over} FOUR! {batter} finds the boundary off {bowler} {score}.",
-    "{over} That is FOUR! {batter} punishes {bowler} {score}.",
+    "FOUR! {batterLast} finds the boundary!",
+    "FOUR! Crisp boundary off {bowlerLast}!",
+    "That is FOUR! Punished by {batterLast}.",
+    "FOUR! {batterLast} puts {bowlerLast} away.",
+    "FOUR! Cleanly put away to the fence!",
   ],
   six: [
-    "{over} SIX! {batter} launches {bowler} over the ropes {score}.",
-    "{over} SIX! {batter} clears the rope off {bowler} {score}.",
-    "{over} Big hit! SIX for {batter} off {bowler} {score}.",
+    "SIX! {batterLast} clears the rope!",
+    "SIX! Big hit off {bowlerLast}!",
+    "Launched! SIX for {batterLast}!",
+    "SIX! {batterLast} sends {bowlerLast} over the ropes!",
+    "Huge strike — SIX!",
   ],
   wide: [
-    "{over} Wide ball from {bowler}, {total} extra {runWord} {score}.",
-    "{over} Wide ball called off {bowler}, {total} extra {runWord} {score}.",
-    "{over} {bowler} strays wide, {total} extra {runWord} {score}.",
+    "Wide ball from {bowlerLast}, {total} extra {runWord} added.",
+    "Wide ball called, {total} extra {runWord} conceded.",
+    "Wide ball — {bowlerLast} misses the mark, {total} extra {runWord} on the board.",
   ],
   no_ball: [
-    "{over} No ball by {bowler}{batNote}, {total} {runWord} added {score}.",
-    "{over} No ball! {bowler} oversteps{batNote}, {total} {runWord} added {score}.",
+    "No ball by {bowlerLast}{batNote}, {total} {runWord} added.",
+    "No ball! {bowlerLast} oversteps{batNote}, {total} {runWord} added.",
   ],
   wicket: [
-    "{over} WICKET! {batter} is {how} Off {bowler} {score}.",
-    "{over} WICKET! {bowler} strikes — {batter} is {how} {score}.",
-    "{over} WICKET! {batter} has to go, {how} Off {bowler} {score}.",
+    "WICKET! {batter} is {how} Off {bowler} {score}.",
+    "WICKET! {bowler} strikes — {batter} is {how} {score}.",
+    "WICKET! {batter} has to go, {how} Off {bowler} {score}.",
   ],
   other: [
-    "{over} {batter} scores {total} off {bowler} {score}.",
-    "{over} {bowler} to {batter}, {total} {runWord} added {score}.",
+    "{batterLast} scores {total} {runWord} off {bowlerLast}.",
+    "{total} {runWord} added off {bowlerLast}.",
   ],
 };
+
+const RUN_OUT_VARIANTS: string[] = [
+  "WICKET! {batter} is run out! Delivered by {bowler} {score}.",
+  "WICKET! Run out! {batter} departs off {bowler}'s delivery {score}.",
+];
 
 export function outcomeKey(
   ball: Pick<BallCommentaryInput, "extrasType" | "isWicket" | "runsOffBat">,
@@ -129,42 +159,49 @@ function streakLine(
   if (!last) return null;
 
   const prevKey = outcomeKey(last);
+  const batterLast = shortName(ball.batterName);
+  const bowlerLast = shortName(ball.bowlerName);
   const scoreTag = `(${ball.scoreRuns}/${ball.scoreWickets})`;
   const how = ball.dismissalType ? DISMISSAL_PHRASE[ball.dismissalType] : "out!";
 
   if (key === "dot") {
     const dots = trailingStreak(previous, "dot") + 1;
     if (dots >= 4) {
-      return `${ball.overLabel} Pressure building on ${ball.batterName}. ${ball.bowlerName} keeps it tight ${scoreTag}.`;
+      return Math.abs(ball.seq) % 2 === 0
+        ? `Pressure building on ${batterLast} — another tight dot.`
+        : `Pressure building! ${bowlerLast} strings together another dot.`;
     }
     if (dots === 3) {
-      return `${ball.overLabel} Three dots in a row. ${ball.bowlerName} is on top against ${ball.batterName} ${scoreTag}.`;
+      return `Three dots in a row. ${bowlerLast} is on top against ${batterLast}.`;
     }
     if (dots === 2) {
-      return `${ball.overLabel} Two dots in a row. ${ball.bowlerName} is on top against ${ball.batterName} ${scoreTag}.`;
+      return `Two dots in a row. ${bowlerLast} keeps ${batterLast} quiet.`;
     }
     return null;
   }
   if (key === "four" && prevKey === "four") {
-    return `${ball.overLabel} Back-to-back FOURs! ${ball.batterName} is finding the gaps off ${ball.bowlerName} ${scoreTag}.`;
+    return `Back-to-back FOURs! ${batterLast} is punishing ${bowlerLast}!`;
   }
   if (key === "six" && (prevKey === "four" || prevKey === "six")) {
-    return `${ball.overLabel} Back-to-back boundaries! SIX from ${ball.batterName} off ${ball.bowlerName} ${scoreTag}.`;
+    return `Back-to-back boundaries! SIX from ${batterLast}!`;
   }
   if (key === "four" && prevKey === "dot") {
-    return `${ball.overLabel} After a dot, FOUR! ${ball.batterName} finds the boundary off ${ball.bowlerName} ${scoreTag}.`;
+    return `After a dot, FOUR! ${batterLast} breaks the pressure!`;
   }
   if (key === "six" && prevKey === "dot") {
-    return `${ball.overLabel} After a dot, SIX! ${ball.batterName} goes big off ${ball.bowlerName} ${scoreTag}.`;
+    return `After a dot, SIX! ${batterLast} goes big!`;
   }
   if (key === "wicket" && (prevKey === "four" || prevKey === "six")) {
-    return `${ball.overLabel} WICKET! ${bowlerStrikePhrase(ball.bowlerName, ball.batterName, how)} right after the boundary ${scoreTag}.`;
+    if (ball.dismissalType === "run_out") {
+      return `WICKET! ${ball.batterName} is run out! Delivered by ${ball.bowlerName}, right after the boundary ${scoreTag}.`;
+    }
+    return `WICKET! ${bowlerStrikePhrase(ball.bowlerName, ball.batterName, how)} right after the boundary ${scoreTag}.`;
   }
   if (key === "single" && prevKey === "wicket") {
-    return `${ball.overLabel} ${ball.batterName} gets off strike with a single after the wicket ${scoreTag}.`;
+    return `${batterLast} gets off strike with a single after the wicket.`;
   }
   if (key === "two" && prevKey === "wicket") {
-    return `${ball.overLabel} ${ball.batterName} keeps the scoreboard moving with two runs after the wicket ${scoreTag}.`;
+    return `${batterLast} keeps the scoreboard moving with two runs after the wicket.`;
   }
   return null;
 }
@@ -185,20 +222,27 @@ export function buildFallbackCommentary(
   const special = streakLine(ball, key, previous);
   if (special) return special;
 
-  const variants = VARIANTS[key] ?? VARIANTS.other;
+  const variants =
+    key === "wicket" && ball.dismissalType === "run_out"
+      ? RUN_OUT_VARIANTS
+      : (VARIANTS[key] ?? VARIANTS.other);
   const template = variants[Math.abs(ball.seq) % variants.length]!;
+  const batterLast = shortName(ball.batterName);
+  const bowlerLast = shortName(ball.bowlerName);
   const scoreTag = `(${ball.scoreRuns}/${ball.scoreWickets})`;
   const runWord = ball.totalRuns === 1 ? "run" : "runs";
   const how = ball.dismissalType ? DISMISSAL_PHRASE[ball.dismissalType] : "out!";
   const batNote =
     ball.runsOffBat > 0
-      ? ` plus ${ball.runsOffBat} off the bat from ${ball.batterName}`
+      ? `, plus ${ball.runsOffBat} off the bat from ${batterLast}`
       : "";
 
   return template
     .replaceAll("{over}", ball.overLabel)
     .replaceAll("{batter}", ball.batterName)
     .replaceAll("{bowler}", ball.bowlerName)
+    .replaceAll("{batterLast}", batterLast)
+    .replaceAll("{bowlerLast}", bowlerLast)
     .replaceAll("{score}", scoreTag)
     .replaceAll("{total}", String(ball.totalRuns))
     .replaceAll("{runWord}", runWord)

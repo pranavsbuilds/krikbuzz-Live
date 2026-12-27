@@ -18,7 +18,7 @@ import {
   predictionsRouter,
 } from "./modules/predictions/index.js";
 import { chatRouter } from "./modules/chat/index.js";
-import { aiRouter } from "./modules/ai/index.js";
+import { aiRouter, createAiRouter } from "./modules/ai/index.js";
 import {
   createSimulatorRouter,
   simulatorRouter,
@@ -82,7 +82,12 @@ export function createApp(deps?: AppDependencies): Express {
       : predictionsRouter,
   );
   app.use("/api/matches", chatRouter);
-  app.use("/api/matches", aiRouter);
+  app.use(
+    "/api/matches",
+    deps?.store
+      ? createAiRouter({ store: deps.store, onActivity: deps.onActivity })
+      : aiRouter,
+  );
   if (deps?.userStore && deps?.simulatorService) {
     const guards = createAuthGuards(deps.userStore);
     app.post("/api/matches/:id/simulate", guards.requireAdmin);

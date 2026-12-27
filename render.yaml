@@ -27,6 +27,10 @@ services:
       - key: MAX_REPLAY_BALLS
         value: "500"
       - key: AI_PROVIDER
+        value: groq
+      - key: COMMENTARY_PROVIDER
+        value: groq
+      - key: ASK_PROVIDER
         value: gemini
       - key: AI_TIMEOUT_MS
         value: "1500"
@@ -34,6 +38,14 @@ services:
         value: wicket,no_ball
       - key: COMMENTARY_TIMEOUT_MS
         value: "1500"
+      - key: ASK_TIMEOUT_MS
+        value: "5000"
+      - key: ASK_RATE_LIMIT_PER_MIN
+        value: "5"
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-20b
       - key: GEMINI_API_KEY
         sync: false
       - key: OPENROUTER_API_KEY
