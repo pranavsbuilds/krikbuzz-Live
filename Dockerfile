@@ -7,6 +7,7 @@ RUN npm ci
 
 COPY next.config.mjs tsconfig.json tsconfig.server.json ./
 COPY src ./src
+COPY public ./public
 RUN npm run build && npm prune --omit=dev
 
 # Stage 2: Minimal production runtime
@@ -19,6 +20,7 @@ ENV PORT=3000
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/.next ./.next
+COPY --from=builder /app/public ./public
 COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/next.config.mjs ./next.config.mjs
 
