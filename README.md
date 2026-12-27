@@ -68,9 +68,12 @@ Copy `.env.example` to `.env` (never commit `.env` or real keys):
 
 | Role | Email | Password |
 | :--- | :--- | :--- |
-| `admin` | `admin@krikbuzz.demo` | *(set via `ADMIN_PASSWORD` in `.env` — never commit real passwords)* |
+| `admin` (root) | `admin@krikbuzz.demo` | *(set via `ADMIN_PASSWORD` in `.env` — never commit real passwords)* |
+| `admin` (demo, non-root) | `admin1@krikbuzz.demo` | `DemoAdmin@1234` |
 | `fan` (demo 1) | `fan1@krikbuzz.demo` | `DemoFan@1234` |
 | `fan` (demo 2) | `fan2@krikbuzz.demo` | `DemoFan@1234` |
+
+> **Note:** `admin1@krikbuzz.demo` is a **non-root** invited admin (`isRootAdmin: false`). It can access `/admin`, call `POST /api/matches/:id/simulate`, and moderate **fan** accounts, but cannot add/remove admins or modify the root admin.
 
 ---
 
