@@ -276,31 +276,48 @@ export class MemoryMatchStore implements MatchStore {
   async getTournamentSnapshot(): Promise<{
     activeSeason: { tournament: TournamentRecord; fixtures: FixtureRecord[] } | null;
     history: TournamentRecord[];
+    upcomingSeasons: Array<{ tournament: TournamentRecord; fixtures: FixtureRecord[] }>;
   }> {
+    const sortFixtures = (list: FixtureRecord[]) => {
+      const order = { QF: 0, SF: 1, FINAL: 2 };
+      return list
+        .slice()
+        .sort((a, b) =>
+          order[a.round] !== order[b.round]
+            ? order[a.round] - order[b.round]
+            : a.slot - b.slot,
+        )
+        .map(clone);
+    };
+
     const all = Array.from(this.tournaments.values()).sort(
       (a, b) => b.seasonNumber - a.seasonNumber,
     );
-    const active = all.find((t) => t.status === "live") ?? all[0] ?? null;
+    const active =
+      all.find((t) => t.status === "live") ??
+      all.find((t) => t.status === "completed") ??
+      all[0] ??
+      null;
     const history = all.filter((t) => t.status === "completed").map(clone);
+    const upcomingSeasons = all
+      .filter((t) => t.status === "upcoming")
+      .sort((a, b) => a.seasonNumber - b.seasonNumber)
+      .map((t) => ({
+        tournament: clone(t),
+        fixtures: sortFixtures(this.fixturesByTournament.get(t.id) ?? []),
+      }));
 
     if (!active) {
-      return { activeSeason: null, history };
+      return { activeSeason: null, history, upcomingSeasons };
     }
-    const fixtures = (this.fixturesByTournament.get(active.id) ?? [])
-      .slice()
-      .sort((a, b) => {
-        const order = { QF: 0, SF: 1, FINAL: 2 };
-        if (order[a.round] !== order[b.round]) return order[a.round] - order[b.round];
-        return a.slot - b.slot;
-      })
-      .map(clone);
 
     return {
       activeSeason: {
         tournament: clone(active),
-        fixtures,
+        fixtures: sortFixtures(this.fixturesByTournament.get(active.id) ?? []),
       },
       history,
+      upcomingSeasons,
     };
   }
 

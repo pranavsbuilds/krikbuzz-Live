@@ -36,6 +36,7 @@ export interface UpcomingTournament {
   format: string;
   teamsCount: number;
   fixturesCount: number;
+  fixtures?: QueueFixture[];
 }
 
 interface TournamentQueueBarProps {
@@ -47,7 +48,7 @@ interface TournamentQueueBarProps {
   watchedFixtureId: string | null;
   queuedFixtureIds: string[];
   onToggleFollowTournament: () => void;
-  onToggleFixtureQueue: (fixtureId: string) => void;
+  onToggleFixtureQueue: (fixtureId: string, tournamentId?: string) => void;
   onWatchFixture: (fixture: QueueFixture) => void;
 }
 
@@ -94,9 +95,9 @@ export function TournamentQueueBar({
   }
 
   const upcomingList: UpcomingTournament[] =
-    upcoming && upcoming.length >= 5
+    upcoming && upcoming.length > 0
       ? upcoming
-      : Array.from({ length: 5 }, (_, idx) => {
+      : Array.from({ length: 4 }, (_, idx) => {
           const seasonNumber = season.seasonNumber + idx + 1;
           return {
             id: `ipl-2027-s${seasonNumber}`,
@@ -109,6 +110,11 @@ export function TournamentQueueBar({
           };
         });
 
+  const seasonQueuedCount = season.fixtures.filter((f) =>
+    queuedFixtureIds.includes(f.id),
+  ).length;
+  const upcomingQueuedCount = Math.max(0, queuedFixtureIds.length - seasonQueuedCount);
+
   return (
     <section className="card queue-card" aria-label="Tournament watch and queue controls">
       <div className="queue-header">
@@ -116,8 +122,12 @@ export function TournamentQueueBar({
           <h2 className="queue-title">{season.seasonLabel}</h2>
           <p className="muted" style={{ fontSize: "0.78rem" }}>
             {isFollowingTournament
-              ? `Following ${queuedFixtureIds.length} match${queuedFixtureIds.length === 1 ? "" : "es"} in this season`
-              : "Watch a single match or follow the season"}
+              ? `Following ${seasonQueuedCount} match${seasonQueuedCount === 1 ? "" : "es"} in this season${
+                  upcomingQueuedCount > 0 ? ` · ${upcomingQueuedCount} upcoming queued` : ""
+                }`
+              : upcomingQueuedCount > 0
+                ? `${upcomingQueuedCount} upcoming match${upcomingQueuedCount === 1 ? "" : "es"} queued · feed pauses between seasons`
+                : "Watch a single match or follow the season"}
           </p>
         </div>
         <button
@@ -185,7 +195,7 @@ export function TournamentQueueBar({
                     className={isQueued ? "mini-btn mini-btn-active" : "mini-btn"}
                     aria-pressed={isQueued}
                     aria-label={`${isQueued ? "Remove" : "Queue"} ${fixtureLabel(fixture)} ${fixture.teamA.shortName} versus ${fixture.teamB.shortName}`}
-                    onClick={() => onToggleFixtureQueue(fixture.id)}
+                    onClick={() => onToggleFixtureQueue(fixture.id, season.id)}
                   >
                     {isQueued ? "Queued" : "Queue"}
                   </button>
@@ -198,21 +208,55 @@ export function TournamentQueueBar({
 
       <div className="upcoming-section" aria-label="Upcoming tournaments">
         <h3 className="upcoming-heading">Upcoming Tournaments (Next {upcomingList.length})</h3>
-        <div className="fixture-strip" role="list" aria-label="Upcoming tournament seasons">
-          {upcomingList.map((nextSeason, idx) => (
-            <div key={nextSeason.id} role="listitem" className="fixture-chip">
-              <div className="fixture-chip-top">
-                <span className="fixture-round">{nextSeason.seasonLabel}</span>
-                <span className="fixture-status fixture-status-upcoming">
-                  {idx === 0 ? "UP NEXT" : "UPCOMING"}
-                </span>
+        <div className="upcoming-list" role="list" aria-label="Upcoming tournament seasons">
+          {upcomingList.map((nextSeason, idx) => {
+            const fixtures = nextSeason.fixtures ?? [];
+            const queuedInNext = fixtures.filter((f) => queuedFixtureIds.includes(f.id)).length;
+            return (
+              <div key={nextSeason.id} role="listitem" className="upcoming-season-card">
+                <div className="upcoming-season-head">
+                  <span className="fixture-round">
+                    {nextSeason.seasonLabel}
+                    {queuedInNext > 0 ? ` · ${queuedInNext} queued` : ""}
+                  </span>
+                  <span className="fixture-status fixture-status-upcoming">
+                    {idx === 0 ? "UP NEXT" : "UPCOMING"}
+                  </span>
+                </div>
+                {fixtures.length > 0 ? (
+                  <div className="upcoming-qf-grid" aria-label={`${nextSeason.seasonLabel} matchups`}>
+                    {fixtures.map((fixture) => {
+                      const isQueued = queuedFixtureIds.includes(fixture.id);
+                      const label = fixtureLabel(fixture);
+                      return (
+                        <div
+                          key={fixture.id}
+                          className={`upcoming-qf-row ${isQueued ? "upcoming-qf-row-queued" : ""}`}
+                        >
+                          <span className="upcoming-qf-label" title={`${label}: ${fixture.teamA.name} vs ${fixture.teamB.name}`}>
+                            {label} · {fixture.teamA.shortName} vs {fixture.teamB.shortName}
+                          </span>
+                          <button
+                            type="button"
+                            className={isQueued ? "mini-btn mini-btn-active" : "mini-btn"}
+                            aria-pressed={isQueued}
+                            aria-label={`${isQueued ? "Remove" : "Queue"} ${nextSeason.seasonLabel} ${label} ${fixture.teamA.shortName} versus ${fixture.teamB.shortName}`}
+                            onClick={() => onToggleFixtureQueue(fixture.id, nextSeason.id)}
+                          >
+                            {isQueued ? "Queued" : "Queue"}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <p className="muted" style={{ fontSize: "0.72rem", margin: 0 }}>
+                    {nextSeason.format} · {nextSeason.teamsCount} teams · {nextSeason.fixturesCount} matches
+                  </p>
+                )}
               </div>
-              <div className="fixture-teams">{nextSeason.format}</div>
-              <p className="muted" style={{ fontSize: "0.72rem", margin: 0 }}>
-                {nextSeason.teamsCount} teams · {nextSeason.fixturesCount} matches
-              </p>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </section>

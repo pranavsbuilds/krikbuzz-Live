@@ -4,8 +4,10 @@ import { getTeamById, loadTeamSheet, type Team } from "./teams.js";
 import { resolveToss, type TossResult } from "./toss.js";
 
 export type TournamentRound = "QF" | "SF" | "FINAL";
-export type TournamentStatus = "live" | "completed";
+export type TournamentStatus = "live" | "completed" | "upcoming";
 export type FixtureStatus = "scheduled" | "live" | "completed";
+
+export const UPCOMING_SEASONS_BUFFER = 4;
 
 export interface TournamentRecord {
   id: string;
@@ -61,11 +63,11 @@ function makeSeasonLabel(baseSeason: string, seasonNumber: number): string {
   return seasonNumber === 1 ? baseSeason : `${baseSeason} · Season ${seasonNumber}`;
 }
 
-function makeTournamentId(seasonNumber: number): string {
+export function makeTournamentId(seasonNumber: number): string {
   return `ipl-2027-s${seasonNumber}`;
 }
 
-function makeFixtureId(seasonNumber: number, round: TournamentRound, slot: number): string {
+export function makeFixtureId(seasonNumber: number, round: TournamentRound, slot: number): string {
   return `s${seasonNumber}-${round.toLowerCase()}-${slot}`;
 }
 
@@ -192,6 +194,7 @@ export function createBootTournament(options?: {
 export function createNextSeasonTournament(
   seasonNumber: number,
   rng?: RngFn,
+  options?: { status?: TournamentStatus },
 ): {
   tournament: TournamentRecord;
   fixtures: FixtureRecord[];
@@ -199,13 +202,14 @@ export function createNextSeasonTournament(
 } {
   const sheet = loadTeamSheet();
   const now = new Date().toISOString();
+  const status = options?.status ?? "live";
   const tournamentId = makeTournamentId(seasonNumber);
 
   const tournament: TournamentRecord = {
     id: tournamentId,
     seasonNumber,
     seasonLabel: makeSeasonLabel(sheet.season, seasonNumber),
-    status: "live",
+    status,
     championTeamId: null,
     championTeamName: null,
     createdAt: now,
@@ -226,7 +230,7 @@ export function createNextSeasonTournament(
       teamAId: teamA.id,
       teamBId: teamB.id,
       status: "scheduled",
-      toss: i === 0 ? resolveToss(teamA, teamB) : null,
+      toss: status === "live" && i === 0 ? resolveToss(teamA, teamB) : null,
       winnerTeamId: null,
       resultSummary: null,
       innings1: null,
@@ -241,7 +245,7 @@ export function createNextSeasonTournament(
 }
 
 /**
- * Marks a fixture completed and determines the next fixture to play (creating SF/FINAL or next season as needed).
+ * Marks a fixture completed and determines the next fixture to play (creating SF/FINAL or promoting/creating next season as needed).
  */
 export function advanceTournamentAfterFixture(
   tournament: TournamentRecord,
@@ -249,6 +253,10 @@ export function advanceTournamentAfterFixture(
   completedFixtureId: string,
   result: CompletedFixtureInput,
   rng?: RngFn,
+  preShuffledNext?: {
+    tournament: TournamentRecord;
+    fixtures: FixtureRecord[];
+  } | null,
 ): {
   tournament: TournamentRecord;
   updatedFixtures: FixtureRecord[];
@@ -256,6 +264,7 @@ export function advanceTournamentAfterFixture(
   nextTournament: TournamentRecord;
   nextFixture: FixtureRecord;
   seasonCompleted: boolean;
+  promotedTournament?: TournamentRecord;
 } {
   const completedAt = result.completedAt ?? new Date().toISOString();
   const fixtureMap = new Map<string, FixtureRecord>(
@@ -412,7 +421,7 @@ export function advanceTournamentAfterFixture(
     };
   }
 
-  // FINAL completed -> crown champion & prepare Season N+1
+  // FINAL completed -> crown champion & promote pre-shuffled Season N+1 (or create if absent)
   const champion = getTeamById(result.winnerTeamId);
   updatedTournament = {
     ...updatedTournament,
@@ -422,7 +431,40 @@ export function advanceTournamentAfterFixture(
     completedAt,
   };
 
-  const nextSeason = createNextSeasonTournament(tournament.seasonNumber + 1, rng);
+  const nextSeasonNumber = tournament.seasonNumber + 1;
+  if (
+    preShuffledNext &&
+    preShuffledNext.tournament.seasonNumber === nextSeasonNumber &&
+    preShuffledNext.fixtures.length > 0
+  ) {
+    const promotedTournament: TournamentRecord = {
+      ...preShuffledNext.tournament,
+      status: "live",
+    };
+    const nextFixtures = preShuffledNext.fixtures
+      .slice()
+      .sort((a, b) => a.slot - b.slot)
+      .map((f) => ({ ...f }));
+    const firstFixture = nextFixtures.find((f) => f.round === "QF" && f.slot === 1) ?? nextFixtures[0];
+    if (!firstFixture.toss) {
+      firstFixture.toss = resolveToss(
+        getTeamById(firstFixture.teamAId),
+        getTeamById(firstFixture.teamBId),
+      );
+      updatedFixtures.push(firstFixture);
+    }
+    return {
+      tournament: updatedTournament,
+      updatedFixtures,
+      createdFixtures: [],
+      nextTournament: promotedTournament,
+      nextFixture: firstFixture,
+      seasonCompleted: true,
+      promotedTournament,
+    };
+  }
+
+  const nextSeason = createNextSeasonTournament(nextSeasonNumber, rng);
   return {
     tournament: updatedTournament,
     updatedFixtures,

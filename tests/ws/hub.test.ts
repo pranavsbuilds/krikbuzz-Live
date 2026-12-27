@@ -468,16 +468,61 @@ describe("M2: Live-only default, MAX_REPLAY_BALLS cap, and 4-case cycle-scoped r
       expect(tourRes.status).toBe(200);
       const tourJson = (await tourRes.json()) as {
         season: { id: string };
-        upcoming: Array<{ seasonNumber: number; status: string }>;
+        upcoming: Array<{
+          seasonNumber: number;
+          status: string;
+          fixtures: Array<{ round: string; teamA: { shortName: string }; teamB: { shortName: string } }>;
+        }>;
       };
       expect(tourJson.season.id).toBe("ipl-2027-s1");
-      expect(tourJson.upcoming.length).toBeGreaterThanOrEqual(5);
-      expect(tourJson.upcoming.map((u) => u.seasonNumber)).toEqual([2, 3, 4, 5, 6]);
+      expect(tourJson.upcoming).toHaveLength(4);
+      expect(tourJson.upcoming.map((u) => u.seasonNumber)).toEqual([2, 3, 4, 5]);
       expect(tourJson.upcoming.every((u) => u.status === "upcoming")).toBe(true);
+      for (const up of tourJson.upcoming) {
+        expect(up.fixtures).toHaveLength(4);
+        expect(up.fixtures.every((f) => f.round === "QF" && f.teamA.shortName && f.teamB.shortName)).toBe(true);
+      }
 
       const missingTourRes = await fetch(`${baseUrl}/api/tournament?id=does-not-exist`);
       expect(missingTourRes.status).toBe(404);
     } finally {
+      await new Promise<void>((r) => server.close(() => r()));
+    }
+  });
+
+  it("cleans up unresponsive sockets via heartbeat ping/pong", async () => {
+    const store = new MemoryMatchStore();
+    await seedDemoMatch(store);
+
+    const server = http.createServer();
+    const hub = new MatchWsHub({ store, heartbeatIntervalMs: 40 });
+    hub.attach(server);
+    await new Promise<void>((r) => server.listen(0, r));
+    const { port } = server.address() as AddressInfo;
+
+    try {
+      // Healthy client responds to ping automatically (ws default autoPong=true)
+      const healthy = await connectWs(`ws://127.0.0.1:${port}/ws?matchId=demo`);
+      await waitForCount(healthy.messages, 1);
+
+      // Unresponsive client disables autoPong so server terminates it on missed heartbeat
+      const staleClosed = new Promise<void>((resolve) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?matchId=demo`, {
+          autoPong: false,
+        });
+        ws.once("close", () => resolve());
+      });
+
+      await staleClosed;
+      const cleanupStart = Date.now();
+      while (hub.getClientCount("demo") !== 1 && Date.now() - cleanupStart < 500) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      expect(hub.getClientCount("demo")).toBe(1);
+      expect(healthy.ws.readyState).toBe(WebSocket.OPEN);
+      healthy.ws.close();
+    } finally {
+      await hub.close();
       await new Promise<void>((r) => server.close(() => r()));
     }
   });
