@@ -50,3 +50,15 @@ services:
         sync: false
       - key: OPENROUTER_API_KEY
         sync: false
+      - key: MODERATION_PROVIDER
+        value: openrouter-decisions
+      - key: MODERATION_MODEL
+        value: perplexity/pplx-decider-v1.3:free
+      - key: MODERATION_FALLBACK_PROVIDER
+        value: openrouter-decisions
+      - key: MODERATION_FALLBACK_MODEL
+        value: antdigital/lingdt-decision-fast-1.0:free
+      - key: MODERATION_TIMEOUT_MS
+        value: "1500"
+      - key: OPENAI_API_KEY
+        sync: false
