@@ -1,0 +1,405 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Krikbuzz Live — Wicket Push Notification Components (Indigo Ledger)</title>
+  <style>
+    :root {
+      --kb-primary: #1E3A8A;
+      --kb-accent: #2563EB;
+      --kb-accent-hover: #1D4ED8;
+      --kb-primary-container: #DBEAFE;
+      --kb-on-primary-container: #1E40AF;
+      --kb-container-border: #93C5FD;
+      --kb-bg: #EDF1F8;
+      --kb-surface: #FFFFFF;
+      --kb-surface-subtle: #F8FAFC;
+      --kb-outline: #B6C4D9;
+      --kb-text-primary: #0F172A;
+      --kb-text-secondary: #334155;
+      --kb-muted: #64748B;
+      --kb-live-bg: #FEE2E2;
+      --kb-live-fg: #991B1B;
+      --kb-live-border: #FCA5A5;
+      --kb-live-dot: #DC2626;
+      --kb-font: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    body {
+      margin: 0;
+      padding: 24px 16px 64px;
+      background: var(--kb-bg);
+      color: var(--kb-text-primary);
+      font-family: var(--kb-font);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 28px;
+    }
+
+    .kb-section-label {
+      font-size: 0.78rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--kb-muted);
+      margin-bottom: 8px;
+      text-align: center;
+    }
+
+    .kb-notif-card {
+      font-family: var(--kb-font);
+      background: var(--kb-surface);
+      border: 1.5px solid var(--kb-outline);
+      border-radius: 18px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+      box-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.14);
+      width: 100%;
+      max-width: 390px;
+      box-sizing: border-box;
+    }
+
+    .kb-notif-expanded {
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .kb-notif-app-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 10px;
+      background: var(--kb-primary);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .kb-notif-app-icon.sm {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+    }
+
+    .kb-notif-body {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .kb-notif-exp-head {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .kb-notif-exp-brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .kb-notif-meta {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 4px;
+    }
+
+    .kb-notif-kicker {
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--kb-text-secondary);
+    }
+
+    .kb-out-pill {
+      font-size: 0.68rem;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      color: var(--kb-live-fg);
+      background: var(--kb-live-bg);
+      border: 1px solid var(--kb-live-border);
+      border-radius: 999px;
+      padding: 1px 7px;
+    }
+
+    .kb-notif-time {
+      margin-left: auto;
+      font-size: 0.75rem;
+      color: var(--kb-muted);
+    }
+
+    .kb-notif-title {
+      margin: 0;
+      font-size: 0.96rem;
+      font-weight: 800;
+      color: var(--kb-text-primary);
+      line-height: 1.3;
+    }
+
+    .kb-notif-sub {
+      margin: 2px 0 0;
+      font-size: 0.82rem;
+      color: var(--kb-text-secondary);
+    }
+
+    .kb-notif-commentary {
+      width: 100%;
+      box-sizing: border-box;
+      background: #F1F5FD;
+      border: 1px solid #CBD5E1;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 0.84rem;
+      line-height: 1.4;
+      color: var(--kb-text-primary);
+    }
+
+    .kb-notif-actions {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 2px;
+    }
+
+    .kb-sheet {
+      width: 100%;
+      max-width: 420px;
+      box-sizing: border-box;
+      background: var(--kb-surface);
+      border: 1.5px solid var(--kb-outline);
+      border-radius: 22px;
+      padding: 12px 20px 24px;
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 12px;
+    }
+
+    .kb-sheet-handle {
+      width: 38px;
+      height: 4px;
+      border-radius: 999px;
+      background: #CBD5E1;
+      margin-bottom: 4px;
+    }
+
+    .kb-sheet-icon {
+      width: 56px;
+      height: 56px;
+      border-radius: 999px;
+      background: var(--kb-primary-container);
+      color: var(--kb-primary);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .kb-sheet-title {
+      margin: 0;
+      font-size: 1.15rem;
+      font-weight: 800;
+      color: var(--kb-text-primary);
+    }
+
+    .kb-sheet-desc {
+      margin: 0;
+      font-size: 0.88rem;
+      line-height: 1.45;
+      color: var(--kb-text-secondary);
+      max-width: 330px;
+    }
+
+    .kb-sheet-preview,
+    .kb-sheet-scope-row {
+      width: 100%;
+      box-sizing: border-box;
+      border: 1.5px solid var(--kb-outline);
+      border-radius: 12px;
+      padding: 10px 12px;
+      background: var(--kb-surface-subtle);
+      text-align: left;
+    }
+
+    .kb-sheet-preview strong {
+      display: block;
+      font-size: 0.86rem;
+      color: var(--kb-text-primary);
+    }
+    .kb-sheet-preview span {
+      font-size: 0.75rem;
+      color: var(--kb-muted);
+    }
+
+    .kb-sheet-scope-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--kb-text-primary);
+    }
+
+    .kb-scope-badge {
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--kb-on-primary-container);
+      background: var(--kb-primary-container);
+      border: 1px solid var(--kb-container-border);
+      border-radius: 999px;
+      padding: 2px 9px;
+    }
+
+    .kb-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-decoration: none;
+      border-radius: 999px;
+      padding: 11px 16px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      border: 1.5px solid transparent;
+    }
+
+    .kb-btn-full {
+      width: 100%;
+      box-sizing: border-box;
+    }
+
+    .kb-btn-primary {
+      background: var(--kb-accent);
+      color: #FFFFFF;
+    }
+    .kb-btn-primary:hover {
+      background: var(--kb-accent-hover);
+    }
+
+    .kb-btn-outline {
+      background: var(--kb-surface);
+      color: var(--kb-text-primary);
+      border-color: var(--kb-outline);
+    }
+
+    .kb-btn-ghost {
+      background: transparent;
+      color: var(--kb-text-secondary);
+    }
+
+    .kb-sheet-footnote {
+      margin: 2px 0 0;
+      font-size: 0.75rem;
+      color: var(--kb-muted);
+    }
+  </style>
+</head>
+<body>
+  <div>
+    <div class="kb-section-label">1. Collapsed OS Banner</div>
+    <article class="kb-notif-card" aria-label="Wicket notification">
+      <div class="kb-notif-app-icon" aria-hidden="true">
+        <svg viewBox="0 0 120 120" width="24" height="24">
+          <rect x="30" y="34" width="8" height="54" rx="4" fill="#FFFFFF" />
+          <rect x="48" y="34" width="8" height="54" rx="4" fill="#FFFFFF" />
+          <rect x="66" y="34" width="8" height="54" rx="4" fill="#DBEAFE" />
+          <polygon points="84,26 64,60 77,60 66,92 94,52 80,52" fill="#60A5FA" />
+        </svg>
+      </div>
+      <div class="kb-notif-body">
+        <div class="kb-notif-meta">
+          <span class="kb-notif-kicker">Queued Match Alert</span>
+          <span class="kb-out-pill">OUT</span>
+          <span class="kb-notif-time">now</span>
+        </div>
+        <h4 class="kb-notif-title">WICKET! CSK 42/2 (4.3 ov)</h4>
+        <p class="kb-notif-sub">R. Gaikwad b J. Bumrah (bowled) · IPL S4 Final</p>
+      </div>
+    </article>
+  </div>
+
+  <div>
+    <div class="kb-section-label">2. Expanded Banner (With Commentary &amp; Actions)</div>
+    <article class="kb-notif-card kb-notif-expanded" aria-label="Expanded wicket notification">
+      <header class="kb-notif-exp-head">
+        <div class="kb-notif-exp-brand">
+          <div class="kb-notif-app-icon sm" aria-hidden="true">
+            <svg viewBox="0 0 120 120" width="18" height="18">
+              <rect x="30" y="34" width="8" height="54" rx="4" fill="#FFFFFF" />
+              <rect x="48" y="34" width="8" height="54" rx="4" fill="#FFFFFF" />
+              <rect x="66" y="34" width="8" height="54" rx="4" fill="#DBEAFE" />
+              <polygon points="84,26 64,60 77,60 66,92 94,52 80,52" fill="#60A5FA" />
+            </svg>
+          </div>
+          <span class="kb-notif-kicker">Krikbuzz Live · Wicket Alert</span>
+          <span class="kb-out-pill">OUT</span>
+        </div>
+        <span class="kb-notif-time">now</span>
+      </header>
+      <h4 class="kb-notif-title">WICKET! CSK 42/2 (4.3 ov) — R. Gaikwad b J. Bumrah</h4>
+      <div class="kb-notif-commentary">
+        Sharp yorker clips off-stump — huge breakthrough in the Final!
+      </div>
+      <div class="kb-notif-actions">
+        <button type="button" class="kb-btn kb-btn-primary">Watch Live</button>
+        <button type="button" class="kb-btn kb-btn-outline">Mute Match</button>
+      </div>
+    </article>
+  </div>
+
+  <div>
+    <div class="kb-section-label">3. Signed-In Fan: Pre-Permission Sheet</div>
+    <div class="kb-sheet" role="dialog" aria-modal="true" aria-labelledby="kb-alert-title">
+      <div class="kb-sheet-handle" aria-hidden="true"></div>
+      <div class="kb-sheet-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+        </svg>
+      </div>
+      <h2 id="kb-alert-title" class="kb-sheet-title">Instant Wicket Alerts</h2>
+      <p class="kb-sheet-desc">
+        Get a banner the moment a wicket falls in matches you're watching or have queued. No spam — wickets only.
+      </p>
+      <div class="kb-sheet-preview">
+        <strong>WICKET! MI 84/3 · 8.2 ov</strong>
+        <span>Krikbuzz Live · Just now</span>
+      </div>
+      <div class="kb-sheet-scope-row">
+        <span>Watching &amp; Queued matches</span>
+        <span class="kb-scope-badge">Active</span>
+      </div>
+      <button type="button" class="kb-btn kb-btn-primary kb-btn-full">Turn On Wicket Alerts</button>
+      <button type="button" class="kb-btn kb-btn-ghost kb-btn-full">Not now</button>
+    </div>
+  </div>
+
+  <div>
+    <div class="kb-section-label">4. Guest User: Sign-In Required Gate</div>
+    <div class="kb-sheet" role="dialog" aria-modal="true" aria-labelledby="kb-guest-title">
+      <div class="kb-sheet-handle" aria-hidden="true"></div>
+      <div class="kb-sheet-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="11" width="16" height="10" rx="2" />
+          <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+        </svg>
+      </div>
+      <h2 id="kb-guest-title" class="kb-sheet-title">Sign in for Wicket Alerts</h2>
+      <p class="kb-sheet-desc">
+        Create a free fan account or sign in to save your match queue and receive wicket alerts on your phone.
+      </p>
+      <a href="/login" class="kb-btn kb-btn-primary kb-btn-full">Sign In</a>
+      <a href="/signup" class="kb-btn kb-btn-outline kb-btn-full">Create Account</a>
+      <p class="kb-sheet-footnote">Alerts require an account</p>
+    </div>
+  </div>
+</body>
+</html>
