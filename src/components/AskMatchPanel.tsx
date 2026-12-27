@@ -432,7 +432,7 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
           if (res.status === 422) {
             const strikeText =
               errBody.strikeCount !== undefined
-                ? ` (Strike ${errBody.strikeCount}/5)`
+                ? ` (Strikes: ${errBody.strikeCount} · flagged for review after 5)`
                 : "";
             throw new Error(
               `${errBody.reason || errBody.error || "Question blocked by moderation."}${strikeText}`,

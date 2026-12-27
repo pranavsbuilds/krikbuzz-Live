@@ -31,13 +31,13 @@ export interface ModerateTextOptions {
 }
 
 export const DEFAULT_MODERATION_PROVIDER: ModerationProviderName = "openrouter-decisions";
-export const DEFAULT_MODERATION_MODEL = "perplexity/pplx-decider-v1.3:free";
+export const DEFAULT_MODERATION_MODEL = "antdigital/lingdt-decision-fast-1.0:free";
 export const DEFAULT_MODERATION_FALLBACK_PROVIDER: ModerationProviderName =
   "openrouter-decisions";
 export const DEFAULT_MODERATION_FALLBACK_MODEL =
-  "antdigital/lingdt-decision-fast-1.0:free";
+  "perplexity/pplx-decider-v1.3:free";
 export const DEFAULT_OPENAI_MODERATION_MODEL = "omni-moderation-latest";
-export const DEFAULT_MODERATION_TIMEOUT_MS = 1500;
+export const DEFAULT_MODERATION_TIMEOUT_MS = 5000;
 
 const ZERO_WIDTH_RE = /[\u200B-\u200D\uFEFF]/g;
 

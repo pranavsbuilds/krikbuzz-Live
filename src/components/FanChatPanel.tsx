@@ -458,6 +458,18 @@ export function FanChatPanel({ matchId = "demo" }: { matchId?: string }) {
                         Admin
                       </span>
                     )}
+                    {item.msg.matchLabel && (
+                      <span
+                        className="status-pill"
+                        style={{
+                          fontSize: "0.64rem",
+                          padding: "0.08rem 0.35rem",
+                          opacity: 0.85,
+                        }}
+                      >
+                        {item.msg.matchLabel}
+                      </span>
+                    )}
                   </span>
                   <span className="muted" style={{ fontSize: "0.7rem", flexShrink: 0 }}>
                     {formatTime(item.msg.createdAt)}
@@ -497,7 +509,7 @@ export function FanChatPanel({ matchId = "demo" }: { matchId?: string }) {
           <span>{rejection.reason}</span>
           {rejection.strikeCount !== undefined && (
             <span className="muted" style={{ fontSize: "0.75rem", color: "#fecaca" }}>
-              Strike {rejection.strikeCount}/5 — repeated abuse may suspend your account.
+              Strikes: {rejection.strikeCount} (flagged for review after 5) — repeated abuse may suspend your account.
             </span>
           )}
         </div>

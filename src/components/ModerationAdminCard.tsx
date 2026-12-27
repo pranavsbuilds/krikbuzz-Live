@@ -145,6 +145,8 @@ export function ModerationAdminCard({
       setBlockReason("");
       setNotice("Account blocked immediately.");
       await loadOffenders();
+    } catch {
+      setNotice("Network error while blocking account.");
     } finally {
       setBusyId(null);
     }
@@ -168,6 +170,8 @@ export function ModerationAdminCard({
       }
       setNotice("Account unblocked.");
       await loadOffenders();
+    } catch {
+      setNotice("Network error while unblocking account.");
     } finally {
       setBusyId(null);
     }
@@ -197,6 +201,8 @@ export function ModerationAdminCard({
       if (expandedUserId === userId) setExpandedUserId(null);
       setNotice("Fan account deleted and existing tokens revoked.");
       await loadOffenders();
+    } catch {
+      setNotice("Network error while deleting fan account.");
     } finally {
       setBusyId(null);
     }

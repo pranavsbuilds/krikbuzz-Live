@@ -15,6 +15,7 @@ A running log of real engineering, infrastructure, and trade-off problems encoun
 | [007](./007-render-next-config-ts-oom-runtime.md) | Render Free OOM crash at startup from `next.config.ts` triggering `yarn add typescript` | Solved | Replaced `next.config.ts` with `next.config.mjs` (JSDoc typed) and updated `Dockerfile` so the pruned prod image needs zero runtime `typescript` |
 | [008](./008-duplicate-ws-and-reconnect-bugs.md) | 3 duplicate WS sockets/tab, missing reconnect, missing `match_reset.tournamentId`, & async races | Solved | Consolidated onto shared `MatchLiveProvider` (`1` WS/tab), backoff + `online`/`visibility` recovery, `WsMatchResetMessage.tournamentId`, `.unref()` heartbeat, `isStaleMatchSnapshot`, & `tokenRef` guard |
 | [009](./009-free-decision-model-moderation-and-render-ram.md) | Free-tier moderation API outage/rotation, Hinglish gaps, & Render Free `512 MB` RAM cap | Solved | 3-stage hybrid pipeline (rules -> `pplx-decider-v1.3:free` -> `lingdt-decision-fast-1.0:free` / optional `omni-moderation-latest` -> fail-open rules) + cross-surface strike log & live JWT blocking |
+| [010](./010-fan-chat-live-test-fixes.md) | Supabase `:5432` pooler timeouts, silent admin delete/block errors, `1500ms` moderation fail-open, `6/5` strike UX, & missing `matchLabel` | Solved | Auto `max=5`/`25s` timeout on `:5432` pooler, `catch` error notices in `ModerationAdminCard`, `5000ms` + `lingdt-decision-fast-1.0:free` default, review-threshold strike copy, & `matchLabel` badge |
 
 ## Entry Template
 
