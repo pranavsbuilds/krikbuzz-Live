@@ -10,7 +10,7 @@
 ### Prerequisites
 - Node.js 22+
 - PostgreSQL 15+ (local or hosted)
-- Optional: Redis (for G1 2-instance WebSocket pub/sub scaling)
+- Optional: Redis (not required for single-instance deployment)
 
 ### Local Development
 ```bash
@@ -47,11 +47,8 @@ Copy `.env.example` to `.env` (never commit `.env` or real keys):
 | `NODE_ENV` | `development` or `production` |
 | `DATABASE_URL` | PostgreSQL connection string |
 | `JWT_SECRET` | Secret used to sign Bearer tokens |
-| `REDIS_URL` | Optional Redis URL for G1 WebSocket pub/sub |
-| `SIM_IDLE_TIMEOUT_MS` | Idle pause timeout in ms (`0` for 24/7 on Supabase Free; `180000` on Neon Free) |
-| `TOURNAMENT_RETENTION_COUNT` | Completed tournaments kept before rolling prune (default `1150`) |
 | `MAX_REPLAY_BALLS` | Max balls returned by unscoped `?since=<seq>` replay (default `500`) |
-| `AI_PROVIDER` | LLM provider (`gemini`, `openrouter`, etc.) |
+| `AI_PROVIDER` | Fallback LLM provider (`groq`, `gemini`, `openrouter`) |
 | `GEMINI_API_KEY` | Gemini API key (optional until M6) |
 | `OPENROUTER_API_KEY` | OpenRouter API key (used for free Decisions API moderation & optional AI fallback) |
 | `MODERATION_PROVIDER` | Primary moderation provider (`openrouter-decisions` or `openai`) |
@@ -67,8 +64,9 @@ Copy `.env.example` to `.env` (never commit `.env` or real keys):
 
 | Role | Email | Password |
 | :--- | :--- | :--- |
-| `fan` | Sign up via `/signup` | *(user-chosen)* |
-| `admin` | Set via `ADMIN_EMAIL` env var | *(set via `ADMIN_PASSWORD` env var)* |
+| `admin` | `admin@krikbuzz.live` | *(set via `ADMIN_PASSWORD` in `.env` — never commit real passwords)* |
+| `fan` (demo 1) | `fan1@krikbuzz.demo` | `DemoFan@1234` |
+| `fan` (demo 2) | `fan2@krikbuzz.demo` | `DemoFan@1234` |
 
 ---
 
