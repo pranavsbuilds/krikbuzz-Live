@@ -17,12 +17,15 @@ import {
   type CreateUserInput,
   type PublicAdminInvite,
   type PublicUser,
+  type SetUserBlockedInput,
   type UpdateRootAdminInput,
   type UserRecord,
   type UserStore,
 } from "./types.js";
 
 const ADMIN_CAP_LOCK_KEY = "krikbuzz_admin_cap";
+const USER_COLUMNS =
+  "id, email, password_hash, name, role, is_root_admin, is_blocked, blocked_at, blocked_reason, blocked_by, created_at";
 
 function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
@@ -45,6 +48,18 @@ function mapUserRow(row: Record<string, unknown>): UserRecord {
     name: String(row.name),
     role: String(row.role) as UserRole,
     isRootAdmin: Boolean(row.is_root_admin),
+    isBlocked: Boolean(row.is_blocked),
+    blockedAt: row.blocked_at
+      ? new Date(row.blocked_at as string | Date).toISOString()
+      : null,
+    blockedReason:
+      row.blocked_reason === null || row.blocked_reason === undefined
+        ? null
+        : String(row.blocked_reason),
+    blockedBy:
+      row.blocked_by === null || row.blocked_by === undefined
+        ? null
+        : String(row.blocked_by),
     createdAt: new Date(row.created_at as string | Date).toISOString(),
   };
 }
@@ -98,7 +113,7 @@ export class PgUserStore implements UserStore {
 
   async findById(id: string): Promise<UserRecord | null> {
     const res = await this.pool.query(
-      `SELECT id, email, password_hash, name, role, is_root_admin, created_at
+      `SELECT ${USER_COLUMNS}
        FROM users
        WHERE id = $1`,
       [id],
@@ -108,7 +123,7 @@ export class PgUserStore implements UserStore {
 
   async findByEmail(email: string): Promise<UserRecord | null> {
     const res = await this.pool.query(
-      `SELECT id, email, password_hash, name, role, is_root_admin, created_at
+      `SELECT ${USER_COLUMNS}
        FROM users
        WHERE email = $1`,
       [normalizeEmail(email)],
@@ -118,7 +133,7 @@ export class PgUserStore implements UserStore {
 
   async findRootAdmin(): Promise<UserRecord | null> {
     const res = await this.pool.query(
-      `SELECT id, email, password_hash, name, role, is_root_admin, created_at
+      `SELECT ${USER_COLUMNS}
        FROM users
        WHERE is_root_admin = true OR (id = $1 AND role = 'admin')
        ORDER BY is_root_admin DESC, created_at ASC
@@ -136,7 +151,7 @@ export class PgUserStore implements UserStore {
       const res = await this.pool.query(
         `INSERT INTO users (id, email, password_hash, name, role, is_root_admin, created_at)
          VALUES ($1, $2, $3, $4, $5, $6, $7)
-         RETURNING id, email, password_hash, name, role, is_root_admin, created_at`,
+         RETURNING ${USER_COLUMNS}`,
         [
           id,
           email,
@@ -170,7 +185,7 @@ export class PgUserStore implements UserStore {
              role = 'admin',
              is_root_admin = true
          WHERE id = $1 AND (is_root_admin = true OR (id = $5 AND role = 'admin'))
-         RETURNING id, email, password_hash, name, role, is_root_admin, created_at`,
+         RETURNING ${USER_COLUMNS}`,
         [id, email, input.passwordHash ?? null, input.name ?? null, ROOT_ADMIN_SEED_ID],
       );
       if (!res.rows[0]) {
@@ -187,7 +202,7 @@ export class PgUserStore implements UserStore {
 
   async listAdmins(): Promise<PublicUser[]> {
     const res = await this.pool.query(
-      `SELECT id, email, password_hash, name, role, is_root_admin, created_at
+      `SELECT ${USER_COLUMNS}
        FROM users
        WHERE role = 'admin'
        ORDER BY is_root_admin DESC, created_at ASC`,
@@ -219,6 +234,73 @@ export class PgUserStore implements UserStore {
       // admin_invites.{created_by, used_by} use ON DELETE SET NULL
       const del = await client.query(
         `DELETE FROM users WHERE id = $1 AND role = 'admin' AND is_root_admin = false`,
+        [id],
+      );
+      return (del.rowCount ?? 0) > 0;
+    });
+  }
+
+  async setUserBlocked(
+    id: string,
+    input: SetUserBlockedInput,
+  ): Promise<UserRecord | null> {
+    return withTransaction(this.pool, async (client) => {
+      const found = await client.query(
+        `SELECT role, is_root_admin FROM users WHERE id = $1 FOR UPDATE`,
+        [id],
+      );
+      const row = found.rows[0];
+      if (!row) return null;
+      const isRoot =
+        Boolean(row.is_root_admin) ||
+        (id === ROOT_ADMIN_SEED_ID && String(row.role) === "admin");
+      if (isRoot && input.blocked) {
+        throw new RootAdminProtectedError("Root admin cannot be blocked");
+      }
+      const res = input.blocked
+        ? await client.query(
+            `UPDATE users
+             SET is_blocked = true,
+                 blocked_at = now(),
+                 blocked_reason = $2,
+                 blocked_by = $3
+             WHERE id = $1
+             RETURNING ${USER_COLUMNS}`,
+            [id, input.reason?.trim() || null, input.blockedBy ?? null],
+          )
+        : await client.query(
+            `UPDATE users
+             SET is_blocked = false,
+                 blocked_at = NULL,
+                 blocked_reason = NULL,
+                 blocked_by = NULL
+             WHERE id = $1
+             RETURNING ${USER_COLUMNS}`,
+            [id],
+          );
+      return res.rows[0] ? mapUserRow(res.rows[0]) : null;
+    });
+  }
+
+  async deleteFanUser(id: string): Promise<boolean> {
+    return withTransaction(this.pool, async (client) => {
+      const found = await client.query(
+        `SELECT role, is_root_admin FROM users WHERE id = $1 FOR UPDATE`,
+        [id],
+      );
+      const row = found.rows[0];
+      if (!row) return false;
+      const isRoot =
+        Boolean(row.is_root_admin) ||
+        (id === ROOT_ADMIN_SEED_ID && String(row.role) === "admin");
+      if (isRoot) {
+        throw new RootAdminProtectedError();
+      }
+      if (String(row.role) !== "fan") {
+        return false;
+      }
+      const del = await client.query(
+        `DELETE FROM users WHERE id = $1 AND role = 'fan' AND is_root_admin = false`,
         [id],
       );
       return (del.rowCount ?? 0) > 0;
@@ -368,7 +450,7 @@ export class PgUserStore implements UserStore {
         const userRes = await client.query(
           `INSERT INTO users (id, email, password_hash, name, role, is_root_admin, created_at)
            VALUES ($1, $2, $3, $4, 'admin', false, $5)
-           RETURNING id, email, password_hash, name, role, is_root_admin, created_at`,
+           RETURNING ${USER_COLUMNS}`,
           [userId, email, input.passwordHash, input.name, nowIso],
         );
 

@@ -16,6 +16,7 @@ import {
   type CreateUserInput,
   type PublicAdminInvite,
   type PublicUser,
+  type SetUserBlockedInput,
   type UpdateRootAdminInput,
   type UserRecord,
   type UserStore,
@@ -85,6 +86,10 @@ export class MemoryUserStore implements UserStore {
         name: input.name,
         role: input.role,
         isRootAdmin: Boolean(input.isRootAdmin),
+        isBlocked: false,
+        blockedAt: null,
+        blockedReason: null,
+        blockedBy: null,
         createdAt: input.createdAt ?? new Date().toISOString(),
       };
       this.usersById.set(id, record);
@@ -169,6 +174,44 @@ export class MemoryUserStore implements UserStore {
           });
         }
       }
+      return true;
+    });
+  }
+
+  async setUserBlocked(
+    id: string,
+    input: SetUserBlockedInput,
+  ): Promise<UserRecord | null> {
+    return this.mutex.run(AUTH_MUTEX_KEY, async () => {
+      const existing = this.usersById.get(id);
+      if (!existing) return null;
+      if (isLegacyOrCurrentRootAdmin(existing) && input.blocked) {
+        throw new RootAdminProtectedError("Root admin cannot be blocked");
+      }
+      const updated: UserRecord = {
+        ...existing,
+        isBlocked: input.blocked,
+        blockedAt: input.blocked ? new Date().toISOString() : null,
+        blockedReason: input.blocked ? (input.reason?.trim() || null) : null,
+        blockedBy: input.blocked ? (input.blockedBy ?? null) : null,
+      };
+      this.usersById.set(id, updated);
+      return { ...updated };
+    });
+  }
+
+  async deleteFanUser(id: string): Promise<boolean> {
+    return this.mutex.run(AUTH_MUTEX_KEY, async () => {
+      const existing = this.usersById.get(id);
+      if (!existing) return false;
+      if (isLegacyOrCurrentRootAdmin(existing)) {
+        throw new RootAdminProtectedError();
+      }
+      if (existing.role !== "fan") {
+        return false;
+      }
+      this.usersById.delete(id);
+      this.userIdByEmail.delete(existing.email);
       return true;
     });
   }
@@ -303,6 +346,10 @@ export class MemoryUserStore implements UserStore {
         name: input.name,
         role: "admin",
         isRootAdmin: false,
+        isBlocked: false,
+        blockedAt: null,
+        blockedReason: null,
+        blockedBy: null,
         createdAt: nowIso,
       };
       const updatedInvite: AdminInviteRecord = {

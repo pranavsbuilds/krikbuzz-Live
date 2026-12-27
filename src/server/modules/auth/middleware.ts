@@ -12,6 +12,11 @@ export interface AuthGuards {
     res: Response,
     next: NextFunction,
   ) => void;
+  optionalAuth: (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction,
+  ) => void;
   requireAdmin: (
     req: AuthenticatedRequest,
     res: Response,
@@ -22,6 +27,15 @@ export interface AuthGuards {
     res: Response,
     next: NextFunction,
   ) => void;
+}
+
+function sendBlocked(res: Response, reason: string | null): void {
+  res.status(403).json({
+    error: reason?.trim()
+      ? `Account suspended: ${reason.trim()}`
+      : "Your account has been suspended",
+    code: "ACCOUNT_BLOCKED",
+  });
 }
 
 function extractBearerToken(req: Request): string | null {
@@ -97,8 +111,9 @@ export function requireRootAdmin(
 }
 
 /**
- * DB-backed auth middleware that verifies live user existence and syncs
- * fresh role/isRootAdmin/name/email from UserStore on every guarded request.
+ * DB-backed auth middleware that verifies live user existence, rejects
+ * suspended accounts immediately (403 ACCOUNT_BLOCKED), and syncs fresh
+ * role/isRootAdmin/name/email from UserStore on every guarded request.
  */
 export function createAuthGuards(userStore: UserStore): AuthGuards {
   const requireLiveAuth = (
@@ -116,6 +131,10 @@ export function createAuthGuards(userStore: UserStore): AuthGuards {
           res.status(401).json({ error: "Invalid or expired token" });
           return;
         }
+        if (user.isBlocked) {
+          sendBlocked(res, user.blockedReason);
+          return;
+        }
         req.user = {
           ...payload,
           email: user.email,
@@ -129,6 +148,19 @@ export function createAuthGuards(userStore: UserStore): AuthGuards {
         console.error("Auth guard lookup error:", err);
         res.status(500).json({ error: "Internal server error" });
       });
+  };
+
+  const optionalLiveAuth = (
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction,
+  ): void => {
+    const authHeader = req.headers.authorization;
+    if (!authHeader || typeof authHeader !== "string" || !authHeader.trim()) {
+      next();
+      return;
+    }
+    requireLiveAuth(req, res, next);
   };
 
   const requireLiveAdmin = (
@@ -161,6 +193,7 @@ export function createAuthGuards(userStore: UserStore): AuthGuards {
 
   return {
     requireAuth: requireLiveAuth,
+    optionalAuth: optionalLiveAuth,
     requireAdmin: requireLiveAdmin,
     requireRootAdmin: requireLiveRootAdmin,
   };

@@ -2,6 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { validatePasswordStrength } from "../../../lib/auth-validation.js";
 import { hashPassword, signJwt, verifyPassword } from "./jwt.js";
 import {
+  AccountBlockedError,
   EmailAlreadyExistsError,
   INVITE_RETENTION_DAYS,
   InvalidCredentialsError,
@@ -233,6 +234,9 @@ export class AuthService {
     const user = await this.userStore.findByEmail(email);
     if (!user || !verifyPassword(password, user.passwordHash)) {
       throw new InvalidCredentialsError();
+    }
+    if (user.isBlocked) {
+      throw new AccountBlockedError(user.blockedReason);
     }
 
     const token = signJwt({

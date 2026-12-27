@@ -532,9 +532,13 @@ export class PgMatchStore implements MatchStore {
           "DELETE FROM predictions WHERE match_id = $1 AND cycle = ANY($2::int[])",
           [matchId, cycles],
         );
+        await client.query(
+          "DELETE FROM chat_messages WHERE match_id = $1 AND cycle = ANY($2::int[])",
+          [matchId, cycles],
+        );
       }
 
-      // tournament_fixtures rows are removed via ON DELETE CASCADE
+      // tournament_fixtures and tournament-linked chat_messages rows are removed via ON DELETE CASCADE
       await client.query("DELETE FROM tournaments WHERE id = ANY($1::text[])", [
         overflowIds,
       ]);

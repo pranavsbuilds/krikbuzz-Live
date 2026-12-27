@@ -144,6 +144,56 @@ CREATE INDEX IF NOT EXISTS idx_predictions_match_cycle_over
   ON predictions (match_id, cycle, innings, over_num);
 CREATE INDEX IF NOT EXISTS idx_predictions_match_cycle_user
   ON predictions (match_id, cycle, user_id);
+
+ALTER TABLE users
+  ADD COLUMN IF NOT EXISTS is_blocked BOOLEAN NOT NULL DEFAULT false,
+  ADD COLUMN IF NOT EXISTS blocked_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS blocked_reason TEXT,
+  ADD COLUMN IF NOT EXISTS blocked_by TEXT;
+
+CREATE TABLE IF NOT EXISTS chat_messages (
+  id             TEXT PRIMARY KEY,
+  match_id       TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  tournament_id  TEXT REFERENCES tournaments(id) ON DELETE CASCADE,
+  cycle          INTEGER NOT NULL,
+  round          TEXT CHECK (round IN ('QF', 'SF', 'FINAL')),
+  slot           INTEGER,
+  match_label    TEXT,
+  user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_name      TEXT NOT NULL,
+  user_role      TEXT NOT NULL CHECK (user_role IN ('fan', 'admin')),
+  text           TEXT NOT NULL CHECK (char_length(text) BETWEEN 1 AND 280),
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_chat_messages_tournament_created
+  ON chat_messages (match_id, tournament_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_match_cycle_created
+  ON chat_messages (match_id, cycle, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS moderation_events (
+  id             TEXT PRIMARY KEY,
+  match_id       TEXT NOT NULL REFERENCES matches(id) ON DELETE CASCADE,
+  tournament_id  TEXT REFERENCES tournaments(id) ON DELETE SET NULL,
+  cycle          INTEGER,
+  user_id        TEXT REFERENCES users(id) ON DELETE CASCADE,
+  user_name      TEXT,
+  surface        TEXT NOT NULL CHECK (surface IN ('fan_chat', 'ask_ai')),
+  message_text   TEXT NOT NULL CHECK (char_length(message_text) <= 500),
+  decision       TEXT NOT NULL CHECK (decision IN ('block')),
+  category       TEXT NOT NULL,
+  reason         TEXT NOT NULL,
+  source         TEXT NOT NULL CHECK (source IN ('rules', 'openrouter_decisions', 'openai_moderation', 'fallback_rules')),
+  model          TEXT,
+  confidence     DOUBLE PRECISION,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_moderation_events_user_created
+  ON moderation_events (user_id, created_at DESC)
+  WHERE user_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_moderation_events_created
+  ON moderation_events (created_at DESC);
 `;
 
 export async function runMigrations(pool: Pool): Promise<void> {

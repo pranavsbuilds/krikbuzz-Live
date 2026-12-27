@@ -11,6 +11,10 @@ export interface UserRecord {
   name: string;
   role: UserRole;
   isRootAdmin: boolean;
+  isBlocked: boolean;
+  blockedAt: string | null;
+  blockedReason: string | null;
+  blockedBy: string | null;
   createdAt: string;
 }
 
@@ -20,6 +24,9 @@ export interface PublicUser {
   name: string;
   role: UserRole;
   isRootAdmin: boolean;
+  isBlocked: boolean;
+  blockedAt: string | null;
+  blockedReason: string | null;
   createdAt: string;
 }
 
@@ -91,6 +98,9 @@ export function toPublicUser(user: UserRecord): PublicUser {
     name: user.name,
     role: user.role,
     isRootAdmin: user.isRootAdmin,
+    isBlocked: Boolean(user.isBlocked),
+    blockedAt: user.blockedAt ?? null,
+    blockedReason: user.blockedReason ?? null,
     createdAt: user.createdAt,
   };
 }
@@ -142,12 +152,33 @@ export class RootAdminProtectedError extends Error {
   }
 }
 
+export class AccountBlockedError extends Error {
+  readonly code = "ACCOUNT_BLOCKED";
+
+  constructor(reason?: string | null) {
+    super(
+      reason?.trim()
+        ? `Account suspended: ${reason.trim()}`
+        : "Your account has been suspended",
+    );
+    this.name = "AccountBlockedError";
+  }
+}
+
+export interface SetUserBlockedInput {
+  blocked: boolean;
+  reason?: string | null;
+  blockedBy?: string | null;
+}
+
 export interface UserStore {
   findById(id: string): Promise<UserRecord | null>;
   findByEmail(email: string): Promise<UserRecord | null>;
   findRootAdmin(): Promise<UserRecord | null>;
   createUser(input: CreateUserInput): Promise<UserRecord>;
   updateRootAdmin(id: string, input: UpdateRootAdminInput): Promise<UserRecord>;
+  setUserBlocked(id: string, input: SetUserBlockedInput): Promise<UserRecord | null>;
+  deleteFanUser(id: string): Promise<boolean>;
   listAdmins(): Promise<PublicUser[]>;
   countAdmins(): Promise<number>;
   deleteInvitedAdmin(id: string): Promise<boolean>;

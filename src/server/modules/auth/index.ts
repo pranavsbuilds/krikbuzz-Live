@@ -2,6 +2,7 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import { createAuthGuards, type AuthenticatedRequest } from "./middleware.js";
 import { AuthService, AuthValidationError, IpRateLimiter } from "./service.js";
 import {
+  AccountBlockedError,
   AdminLimitReachedError,
   EmailAlreadyExistsError,
   InvalidCredentialsError,
@@ -17,6 +18,10 @@ function handleAuthError(err: unknown, res: Response): void {
   }
   if (err instanceof InvalidCredentialsError) {
     res.status(401).json({ error: err.message });
+    return;
+  }
+  if (err instanceof AccountBlockedError) {
+    res.status(403).json({ error: err.message, code: err.code });
     return;
   }
   if (err instanceof RootAdminProtectedError) {
@@ -240,6 +245,7 @@ export {
   type RateLimitResult,
 } from "./service.js";
 export {
+  AccountBlockedError,
   AdminLimitReachedError,
   EmailAlreadyExistsError,
   INVITE_RETENTION_DAYS,
@@ -257,6 +263,7 @@ export {
   type CreateUserInput,
   type PublicAdminInvite,
   type PublicUser,
+  type SetUserBlockedInput,
   type UpdateRootAdminInput,
   type UserRecord,
   type UserStore,
