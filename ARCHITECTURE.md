@@ -23,14 +23,14 @@ flowchart LR
 
 All backend domains live as isolated modules inside `src/server/modules/` in a single deployable process:
 
-- `auth/` — Signup, login, password hashing, Bearer token verification, `fan` / `admin` middleware
-- `matches/` — Match metadata, ball persistence with monotonic `seq`, catch-up query (`?since=<seq>`)
+- `auth/` — Signup, login, password hashing, Bearer token verification, `fan` / `admin` middleware, immutable env-only root admin, hashed 24h one-time invites (`MAX_ADMINS = 4`), live DB revocation & `ACCOUNT_BLOCKED` suspension guards
+- `matches/` — Match metadata, ball persistence with monotonic `seq`, catch-up query (`?since=<seq>`), tournament-at-a-time rolling retention
 - `stats/` — Pure functions for scorecard math (runs, wickets, legal-ball overs, run rate)
-- `predictions/` — Over predictions (`0-5`, `6-10`, `11+`), over-lock check, `10`/`3`/`0` scoring, leaderboard
-- `chat/` — Per-match rate limiter (`5` msgs / `10s`), AI moderation gate (`HTTP 422`), persistence & broadcast
-- `ai/` — Non-blocking ball commentary, DB-grounded Q&A (`ask`), moderation classifier, innings summary (`G2`)
-- `simulator/` — Always-live `demo` match loop (`>= 1` ball every 3s) + admin-only step
-- `ws/` — WebSocket hub keyed by `matchId`, replay-before-live on connect, optional Redis pub/sub (`G1`)
+- `predictions/` — Over predictions (`0-5`, `6-10`, `11+`), over-lock check, `10`/`3`/`0` scoring, season & match leaderboards
+- `chat/` — Dual-scope (`tournament` / `match`) chat, per-user rate limiter (`5` msgs / `10s` + duplicate flood detection), 3-stage hybrid moderation (`rules` → OpenRouter Decisions → fallback), strike tracking & `/api/admin/moderation/*` routes
+- `ai/` — Non-blocking ball commentary (Groq + template fallback), DB-grounded Q&A (`ask`, Gemini + optional auth strike logging)
+- `simulator/` — Always-live `demo` match loop (`>= 1` ball every 3s), 8-team knockout tournaments (`QF`/`SF`/`FINAL`), idle-gated loop, admin-only step
+- `ws/` — WebSocket hub keyed by `matchId`, replay-before-live on connect, 10-event typed contract (`ball`, `commentary`, `innings_end`, `new_innings`, `match_end`, `match_reset`, `leaderboard_update`, `replay_truncated`, `watch_state`, `chat_message`)
 
 ---
 
@@ -41,7 +41,22 @@ All backend domains live as isolated modules inside `src/server/modules/` in a s
 - `tournaments` & `tournament_fixtures`: 8-team knockout seasons (`QF`, `SF`, `FINAL`) with `cycle` (partially indexed via `idx_tournament_fixtures_cycle`), winner, and innings summaries
 - `balls`: `id`, `match_id`, `seq` (monotonic integer per match, `UNIQUE(match_id, seq)`), `cycle`, `innings`, `over_num`, `ball_in_over`, `runs`, `extras_type`, `extras_runs`, `is_wicket`, `batter`, `bowler`, `commentary`, `created_at`
 - `predictions`: `id`, `match_id`, `cycle`, `user_id`, `innings`, `over_num`, `bucket` (`0-5` | `6-10` | `11+`), `points`, `created_at` (unique `(match_id, cycle, user_id, innings, over_num)`)
-- `chat_messages`: `id`, `match_id`, `user_id`, `text`, `created_at`
+- `chat_messages`: `id`, `match_id`, `tournament_id`, `cycle`, `round`, `slot`, `match_label`, `user_id`, `user_name`, `user_role`, `text`, `created_at`
+- `moderation_events`: `id`, `match_id`, `tournament_id`, `cycle`, `user_id`, `user_name`, `surface` (`fan_chat` | `ask_ai`), `message_text`, `decision`, `category`, `reason`, `source`, `model`, `confidence`, `created_at`
+- `admin_invites`: hashed 24h one-time invite tokens for root-admin hierarchy (`MAX_ADMINS = 4`)
+
+---
+
+## 3.1 Milestone Status (M1–M7)
+
+- [x] **M1** Auth, roles, root-admin invite hierarchy & suspension guards
+- [x] **M2** Live feed, monotonic `seq`, legal-ball scorecard
+- [x] **M3** Realtime WebSocket hub (10-event contract) & ordered replay
+- [x] **M4** Over predictions (`0-5` / `6-10` / `11+`), over-lock, `10`/`3`/`0` scoring & leaderboards
+- [x] **M5** Fan chat (`tournament` / `match`), rate limit, 3-stage hybrid AI moderation & `/admin` repeat-offender queue
+- [x] **M6a** Async non-blocking AI commentary (Groq + template fallback)
+- [x] **M6b** DB-grounded Ask the Match Q&A with refusal & moderation strikes
+- [x] **M7** Mobile-first Indigo Ledger UI, error sanitization, ARIA & keyboard support
 
 ---
 

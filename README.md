@@ -63,37 +63,56 @@ Copy `.env.example` to `.env` (never commit `.env` or real keys):
 
 ---
 
-## 3. Test Logins (Placeholder — M1)
-
-> To be seeded in Day 2 when M1 Auth & Roles is implemented.
+## 3. Test Logins
 
 | Role | Email | Password |
 | :--- | :--- | :--- |
-| `fan` | `fan@krikbuzz.demo` | *(set via seed script)* |
-| `admin` | `admin@krikbuzz.demo` | *(set via seed script)* |
+| `fan` | Sign up via `/signup` | *(user-chosen)* |
+| `admin` | Set via `ADMIN_EMAIL` env var | *(set via `ADMIN_PASSWORD` env var)* |
 
 ---
 
 ## 4. Feature Status Checklist
 
-### Mandatory (M1–M7)
+### Mandatory (M1–M7) — All Achieved
 - [x] **M1 Auth & roles** — Signup, login, Bearer token, server-enforced `fan` & `admin` roles, root-admin one-time invites (`MAX_ADMINS = 4`), immediate revocation & account suspension (`ACCOUNT_BLOCKED`)
 - [x] **M2 Live feed & scorecard** — Sequenced balls (`seq`), legal-ball overs, runs, wickets, run rate
 - [x] **M3 Realtime** — `/ws?matchId=<id>&since=<seq>` fan-out `< 1 s`, ordered catch-up replay, shared `MatchLiveProvider`
 - [x] **M4 Predictions** — `0-5` / `6-10` / `11+` per over, over-lock, `10`/`3`/`0` scoring, live leaderboard
-- [x] **M5 Fan chat** — Tournament-scoped realtime chat with match divider pills, `5` msgs / `10s` rate limit, 3-stage hybrid AI moderation (`HTTP 422`), cross-surface strike log & `/admin` repeat-offender queue
+- [x] **M5 Fan chat** — Tournament-scoped & match-scoped realtime chat with match divider pills, `5` msgs / `10s` rate limit, 3-stage hybrid AI moderation (`HTTP 422`), cross-surface strike log, Community Rules modal & `/admin` repeat-offender queue
 - [x] **M6a AI commentary** — Async 1-line ball commentary from ball data only (non-blocking, Groq/template fallback)
 - [x] **M6b Ask the match** — DB-grounded Q&A, refuses unanswerable questions, optional auth moderation strike logging
-- [x] **M7 Product quality** — Mobile-first (360–430px), loading/empty/error states, keyboard & ARIA
+- [x] **M7 Product quality** — Mobile-first (360–430px), loading/empty/error states, sanitized user-facing errors, keyboard & ARIA
 
-### Good to Have (G1–G2)
-- [ ] **G1** — Scale WebSocket hub across 2 instances with Redis pub/sub
-- [ ] **G2** — AI innings summary with 3 highlights when an innings ends
+### Bonus Features Implemented (Outside M1–M7)
+- [x] **Tournament-at-a-time DB retention & rolling prune** (`TOURNAMENT_RETENTION_COUNT=1150`)
+- [x] **4-case cycle-scoped WS replay & Watch/Queue UI** with `watch_state` notices and 1 ball/s paced replay
+- [x] **Admin invite hierarchy** — Env-only immutable root admin, hashed 24h one-time invites, live DB revocation, `MAX_ADMINS = 4`
+- [x] **Cross-surface Ask AI moderation strike logging** feeding the unified `/admin` repeat-offender queue
+- [x] **Dual chat room scopes** (`Tournament` room with match divider pills + `This Match` room) and **Community Rules modal**
+- [x] **Indigo Ledger UI redesign** with official SVG team logos and dedicated `/profile` page
+- [x] **Split LLM routing** (`COMMENTARY_PROVIDER=groq`, `ASK_PROVIDER=gemini`) to avoid quota exhaustion
 
-### Bonus
-- [ ] Push notifications for wickets
-- [ ] Offline-resilient PWA for the scorecard
-- [ ] Voice "Ask the match"
+See [FEATURES.md](./FEATURES.md) for the complete tagged feature breakdown (`required`, `bonus`, `felt necessary`).
+
+---
+
+## 5. WebSocket Contract (`/ws?matchId=<id>&since=<seq>`)
+
+All 10 event types are implemented in `src/server/modules/ws/hub.ts`:
+
+| Event `type` | Purpose |
+| :--- | :--- |
+| `ball` | Live delivery event with monotonic `seq`, `cycle`, and scorecard snapshot |
+| `commentary` | Async commentary patch attached to a delivered `seq` |
+| `innings_end` | Innings summary and target |
+| `new_innings` | Start of innings 2 with batting/bowling teams and target |
+| `match_end` | Winner, result summary, champion (if final), and next-match preview |
+| `match_reset` | Next fixture kickoff with tournament round, slot, and toss |
+| `leaderboard_update` | Live season & match prediction leaderboard update |
+| `replay_truncated` | Notice when `?since=<seq>` exceeds `MAX_REPLAY_BALLS` |
+| `watch_state` | Cycle-scoped reconnect status (`match_ended_same_tournament`, `tournament_ended`, `expired`) |
+| `chat_message` | Realtime fan chat broadcast |
 
 ---
 
