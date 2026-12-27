@@ -1,4 +1,7 @@
-import { Router } from "express";
+import { Router, type RequestHandler } from "express";
+import type { AuthenticatedRequest } from "../auth/middleware.js";
+import type { ModerationService } from "../chat/moderation.js";
+import { REPEAT_OFFENDER_THRESHOLD, type ChatStore } from "../chat/types.js";
 import type { BallRecord, MatchRecord, MatchStore } from "../matches/types.js";
 import type { FixtureRecord, TournamentRecord } from "../simulator/tournament.js";
 import { computeRunRate, computeScorecard, type DetailedScorecard } from "../stats/scorecard.js";
@@ -71,6 +74,9 @@ export interface AiRouterConfig {
   rateLimitPerMin?: number;
   rateLimitWindowMs?: number;
   rateLimitMaxKeys?: number;
+  optionalAuth?: RequestHandler;
+  moderationService?: ModerationService;
+  chatStore?: ChatStore;
 }
 
 interface MatchTool extends ToolSchema {
@@ -1117,8 +1123,11 @@ export function createAiRouter(config: AiRouterConfig): Router {
     maxKeys: config.rateLimitMaxKeys ?? DEFAULT_RATE_LIMIT_MAX_KEYS,
   });
 
+  const optionalAuthMiddleware: RequestHandler =
+    config.optionalAuth ?? ((_req, _res, next) => next());
+
   // Endpoint: POST /api/matches/:id/ask
-  router.post("/:id/ask", async (req, res) => {
+  router.post("/:id/ask", optionalAuthMiddleware, async (req: AuthenticatedRequest, res) => {
     const clientIp =
       typeof req.ip === "string" && req.ip.trim() ? req.ip.trim() : "unknown";
     if (!allowRequest(clientIp)) {
@@ -1126,7 +1135,8 @@ export function createAiRouter(config: AiRouterConfig): Router {
       return;
     }
 
-    const matchId = req.params.id?.trim();
+    const rawId = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+    const matchId = typeof rawId === "string" ? rawId.trim() : "";
     if (!matchId) {
       res.status(400).json({ error: "Match ID is required." });
       return;
@@ -1159,6 +1169,48 @@ export function createAiRouter(config: AiRouterConfig): Router {
     }
 
     try {
+      if (config.moderationService) {
+        const modResult = await config.moderationService.moderateText(question);
+        if (modResult.decision === "block") {
+          const match = await config.store.getMatch(matchId);
+          const userId = req.user?.sub ?? null;
+          let strikeCount: number | undefined;
+          if (config.chatStore) {
+            await config.chatStore.recordModerationEvent({
+              matchId,
+              tournamentId: match?.tournamentId ?? null,
+              cycle: cycle ?? match?.cycle ?? null,
+              userId,
+              userName: req.user?.name ?? null,
+              surface: "ask_ai",
+              messageText: question,
+              category: modResult.category,
+              reason: modResult.reason,
+              source: modResult.source,
+              model: modResult.model ?? null,
+              confidence: modResult.confidence ?? null,
+            });
+            if (userId) {
+              strikeCount = await config.chatStore.countUserStrikes(userId);
+            }
+          }
+          res.status(422).json({
+            error: "Question blocked by moderation",
+            category: modResult.category,
+            reason: modResult.reason,
+            source: modResult.source,
+            ...(modResult.model ? { model: modResult.model } : {}),
+            ...(strikeCount !== undefined
+              ? {
+                  strikeCount,
+                  warning: `Repeated violations (over ${REPEAT_OFFENDER_THRESHOLD}) may result in account suspension.`,
+                }
+              : {}),
+          });
+          return;
+        }
+      }
+
       const response = await askMatch(matchId, question, config.store, {
         cycle,
         providers: config.providers,

@@ -170,6 +170,25 @@ export interface WsWatchStateMessage {
   currentMatch?: WsWatchStateCurrentMatchSummary;
 }
 
+export interface WsChatMessageEvent {
+  type: "chat_message";
+  matchId: string;
+  message: {
+    id: string;
+    matchId: string;
+    tournamentId: string | null;
+    cycle: number;
+    round: TournamentRound | null;
+    slot: number | null;
+    matchLabel: string | null;
+    userId: string;
+    userName: string;
+    userRole: "fan" | "admin";
+    text: string;
+    createdAt: string;
+  };
+}
+
 export type WsMatchEvent =
   | WsBallMessage
   | WsCommentaryMessage
@@ -179,7 +198,8 @@ export type WsMatchEvent =
   | WsMatchResetMessage
   | WsLeaderboardUpdateMessage
   | WsReplayTruncatedMessage
-  | WsWatchStateMessage;
+  | WsWatchStateMessage
+  | WsChatMessageEvent;
 
 export function toWsBallMessage(
   ball: BallRecord,

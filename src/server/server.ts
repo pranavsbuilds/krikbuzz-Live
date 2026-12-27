@@ -16,6 +16,12 @@ import {
   PgUserStore,
   type UserStore,
 } from "./modules/auth/index.js";
+import {
+  MemoryChatStore,
+  PgChatStore,
+  createModerationService,
+  type ChatStore,
+} from "./modules/chat/index.js";
 import { MemoryMatchStore, PgMatchStore, type MatchStore } from "./modules/matches/index.js";
 import {
   DemoSimulatorLoop,
@@ -36,6 +42,7 @@ const maxReplayBalls = Number(process.env.MAX_REPLAY_BALLS ?? 500);
 async function initStores(): Promise<{
   store: MatchStore;
   userStore: UserStore;
+  chatStore: ChatStore;
 }> {
   if (resolveDatabaseUrl()) {
     const pool = getPool();
@@ -48,7 +55,9 @@ async function initStores(): Promise<{
     await pgUserStore.pruneStaleInvites(cutoffIso);
     const pgStore = new PgMatchStore(pool);
     await seedDemoMatch(pgStore);
-    return { store: pgStore, userStore: pgUserStore };
+    const pgChatStore = new PgChatStore(pool);
+    await pgChatStore.pruneOldModerationEvents();
+    return { store: pgStore, userStore: pgUserStore, chatStore: pgChatStore };
   }
 
   if (!dev) {
@@ -56,17 +65,19 @@ async function initStores(): Promise<{
   }
 
   console.warn(
-    "[Krikbuzz Live] DATABASE_URL not set — using in-memory MatchStore & UserStore for local dev.",
+    "[Krikbuzz Live] DATABASE_URL not set — using in-memory MatchStore, UserStore & ChatStore for local dev.",
   );
   const memStore = new MemoryMatchStore();
   await seedDemoMatch(memStore);
   const memUserStore = new MemoryUserStore();
   await seedAdminUserInStore(memUserStore);
-  return { store: memStore, userStore: memUserStore };
+  const memChatStore = new MemoryChatStore();
+  return { store: memStore, userStore: memUserStore, chatStore: memChatStore };
 }
 
 async function main() {
-  const { store, userStore } = await initStores();
+  const { store, userStore, chatStore } = await initStores();
+  const moderationService = createModerationService();
   let demoLoop: DemoSimulatorLoop | null = null;
   const onActivity = () => demoLoop?.touchActivity();
 
@@ -91,6 +102,9 @@ async function main() {
   const app = createApp({
     store,
     userStore,
+    chatStore,
+    moderationService,
+    broadcast: (matchId, event) => hub.broadcast(matchId, event),
     simulatorService,
     onActivity,
     maxReplayBalls,
