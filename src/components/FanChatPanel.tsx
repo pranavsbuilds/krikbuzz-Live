@@ -47,7 +47,7 @@ const MAX_TEXT_LENGTH = 280;
 
 function formatSourceLabel(source: string): string {
   if (source === "rules") return "Rules";
-  if (source === "openrouter_decisions") return "AI Decision";
+  if (source === "cloudflare_clef" || source === "openrouter_decisions") return "AI Decision";
   if (source === "openai_moderation") return "AI Moderation";
   return "Fallback";
 }

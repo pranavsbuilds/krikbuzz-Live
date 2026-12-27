@@ -183,7 +183,7 @@ CREATE TABLE IF NOT EXISTS moderation_events (
   decision       TEXT NOT NULL CHECK (decision IN ('block')),
   category       TEXT NOT NULL,
   reason         TEXT NOT NULL,
-  source         TEXT NOT NULL CHECK (source IN ('rules', 'openrouter_decisions', 'openai_moderation', 'fallback_rules')),
+  source         TEXT NOT NULL CHECK (source IN ('rules', 'cloudflare_clef', 'openrouter_decisions', 'openai_moderation', 'fallback_rules')),
   model          TEXT,
   confidence     DOUBLE PRECISION,
   created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -194,6 +194,20 @@ CREATE INDEX IF NOT EXISTS idx_moderation_events_user_created
   WHERE user_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_moderation_events_created
   ON moderation_events (created_at DESC);
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM pg_constraint
+    WHERE conname = 'moderation_events_source_check'
+  ) THEN
+    ALTER TABLE moderation_events DROP CONSTRAINT moderation_events_source_check;
+  END IF;
+  ALTER TABLE moderation_events
+    ADD CONSTRAINT moderation_events_source_check
+    CHECK (source IN ('rules', 'cloudflare_clef', 'openrouter_decisions', 'openai_moderation', 'fallback_rules'));
+END $$;
 `;
 
 export async function runMigrations(pool: Pool): Promise<void> {

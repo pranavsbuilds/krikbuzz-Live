@@ -172,4 +172,109 @@ describe("M2: 3-stage hybrid moderation engine", () => {
     expect(resNoKey.decision).toBe("allow");
     expect(resNoKey.source).toBe("fallback_rules");
   });
+
+  it("L0 normalizes spaced tokens, repeated chars, combining marks, and zero-width chars before L1 rules", async () => {
+    const fetchFn = vi.fn<typeof fetch>();
+    const mod = createModerationService({
+      openrouterApiKey: "test-key",
+      fetchFn,
+    });
+
+    const obfuscatedCases = [
+      "join for b e t t i n g tips",
+      "k y s right now",
+      "fuuuuuck\u2060 off",
+      "b\u0301i\u0301t\u0301c\u0301h",
+    ];
+
+    for (const msg of obfuscatedCases) {
+      const res = await mod.moderateText(msg);
+      expect(res.decision).toBe("block");
+      expect(res.source).toBe("rules");
+    }
+    expect(fetchFn).not.toHaveBeenCalled();
+  });
+
+  it("uses Cloudflare Workers AI @cf/cloudflare/clef-flash when configured, supports choice action, and falls back to OpenRouter", async () => {
+    const makeClefResponse = (
+      noulOverrides: Partial<Record<string, number>> = {},
+      action: { choice: string; probs: Record<string, number> } = {
+        choice: "allow",
+        probs: { allow: 0.92, review: 0.06, block: 0.02 },
+      },
+    ) => {
+      const base: Record<string, number> = {
+        threat_or_violence: 0.01,
+        hate_or_identity_attack: 0.01,
+        sexual_explicit: 0.01,
+        harassment_or_severe_abuse: 0.03,
+        spam_or_scam: 0.01,
+        ...noulOverrides,
+      };
+      return new Response(
+        JSON.stringify({
+          success: true,
+          result: {
+            answers: {
+              ...Object.fromEntries(
+                Object.entries(base).map(([k, v]) => [k, { type: "noul", noul: v }]),
+              ),
+              action: { type: "choice", ...action },
+            },
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    };
+
+    const fetchFn = vi
+      .fn<typeof fetch>()
+      // 1. Clef-flash blocks threat_or_violence
+      .mockResolvedValueOnce(makeClefResponse({ threat_or_violence: 0.86 }, {
+        choice: "block",
+        probs: { allow: 0.04, review: 0.1, block: 0.86 },
+      }))
+      // 2. Clef-flash flags gray-zone review without blocking
+      .mockResolvedValueOnce(makeClefResponse({ harassment_or_severe_abuse: 0.45 }, {
+        choice: "review",
+        probs: { allow: 0.35, review: 0.5, block: 0.15 },
+      }))
+      // 3. Clef-flash fails (429) -> falls back to OpenRouter Decisions
+      .mockResolvedValueOnce(new Response("busy", { status: 429 }))
+      .mockResolvedValueOnce(makeOpenRouterResponse({ harassment_or_severe_abuse: 0.9 }));
+
+    const mod = createModerationService({
+      cloudflareAccountId: "cf-acct-123",
+      cloudflareApiToken: "cf-tok-xyz",
+      openrouterApiKey: "or-key",
+      fetchFn,
+    });
+
+    const blocked = await mod.moderateText("I will find you after the match");
+    expect(blocked.decision).toBe("block");
+    expect(blocked.source).toBe("cloudflare_clef");
+    expect(blocked.category).toBe("threat_or_violence");
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchFn.mock.calls[0]!;
+    expect(String(url)).toBe(
+      "https://api.cloudflare.com/client/v4/accounts/cf-acct-123/ai/run/@cf/cloudflare/clef-flash",
+    );
+    const parsedBody = JSON.parse(String(init?.body)) as {
+      rejectIfBusy?: boolean;
+      state?: { message?: string };
+      questions?: { action?: { type?: string } };
+    };
+    expect(parsedBody.rejectIfBusy).toBe(true);
+    expect(parsedBody.state?.message).toBe("I will find you after the match");
+    expect(parsedBody.questions?.action?.type).toBe("choice");
+
+    const reviewed = await mod.moderateText("that umpire is completely blind today");
+    expect(reviewed.decision).toBe("allow");
+    expect(reviewed.source).toBe("cloudflare_clef");
+    expect(reviewed.flaggedForReview).toBe(true);
+
+    const fallbackRes = await mod.moderateText("pathetic loser fan");
+    expect(fallbackRes.decision).toBe("block");
+    expect(fallbackRes.source).toBe("openrouter_decisions");
+  });
 });
