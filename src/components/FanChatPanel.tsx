@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { TOKEN_STORAGE_KEY } from "@/components/AuthBar";
 import { useMatchLive } from "@/components/MatchLiveProvider";
+import styles from "./FanChatPanel.module.css";
 
 type ChatScope = "tournament" | "match";
 
@@ -44,9 +45,11 @@ interface RejectionNotice {
 }
 
 const MAX_TEXT_LENGTH = 280;
+const PREVIEW_MESSAGE =
+  "Fan Chat preview — live chat endpoint will activate once moderation backend is deployed";
 
 function formatSourceLabel(source: string): string {
-  if (source === "rules") return "Rules";
+  if (source === "rules") return "Rule filter";
   if (source === "openrouter_decisions") return "AI Decision";
   if (source === "openai_moderation") return "AI Moderation";
   return "Fallback";
@@ -58,9 +61,20 @@ function formatTime(iso: string): string {
   return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
+function getInitials(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return "?";
+  const parts = trimmed.split(/\s+/);
+  if (parts.length >= 2) {
+    return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase();
+  }
+  return trimmed.slice(0, 2).toUpperCase();
+}
+
 function buildTimeline(
   messages: ChatMessageItem[],
   liveTransitions: Array<{ cycle: number; label: string }>,
+  scope: ChatScope,
 ): TimelineItem[] {
   const items: TimelineItem[] = [];
   let prevCycle: number | null = null;
@@ -80,13 +94,33 @@ function buildTimeline(
     prevCycle = msg.cycle;
   }
 
-  for (const t of liveTransitions) {
-    if (!shownCycles.has(t.cycle)) {
-      items.push({ kind: "divider", id: `live-div-${t.cycle}`, label: t.label });
+  if (scope === "tournament") {
+    const minVisibleCycle =
+      messages.length > 0 ? Math.min(...messages.map((m) => m.cycle)) : 0;
+    for (const t of liveTransitions) {
+      if (t.cycle >= minVisibleCycle && !shownCycles.has(t.cycle)) {
+        items.push({ kind: "divider", id: `live-div-${t.cycle}`, label: t.label });
+      }
     }
   }
 
   return items;
+}
+
+function decodeTokenUserId(token: string | null): string | null {
+  if (!token) return null;
+  try {
+    const parts = token.split(".");
+    if (parts.length < 2) return null;
+    const base64 = parts[1].replaceAll("-", "+").replaceAll("_", "/");
+    const json = atob(base64);
+    const payload = JSON.parse(json) as { sub?: unknown; userId?: unknown };
+    if (typeof payload.sub === "string" && payload.sub.length > 0) return payload.sub;
+    if (typeof payload.userId === "string" && payload.userId.length > 0) return payload.userId;
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export function FanChatPanel({ matchId = "demo" }: { matchId?: string }) {
@@ -98,6 +132,7 @@ export function FanChatPanel({ matchId = "demo" }: { matchId?: string }) {
   const [liveTransitions, setLiveTransitions] = useState<Array<{ cycle: number; label: string }>>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [previewMode, setPreviewMode] = useState(false);
 
   const [text, setText] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -105,12 +140,15 @@ export function FanChatPanel({ matchId = "demo" }: { matchId?: string }) {
   const [sendError, setSendError] = useState<string | null>(null);
   const [blockedReason, setBlockedReason] = useState<string | null>(null);
   const [retryAfter, setRetryAfter] = useState(0);
+  const [showRules, setShowRules] = useState(false);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickToBottomRef = useRef(true);
   const prevWsStatusRef = useRef(wsStatus);
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
+  const historyReqGenRef = useRef(0);
+  const pendingLiveRef = useRef<ChatMessageItem[]>([]);
 
   // Keep auth token synced with AuthBar sign-out and other tabs
   useEffect(() => {
@@ -138,22 +176,64 @@ export function FanChatPanel({ matchId = "demo" }: { matchId?: string }) {
     return () => clearInterval(timer);
   }, [retryAfter]);
 
+  // Close Community Rules modal on Escape
+  useEffect(() => {
+    if (!showRules) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowRules(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showRules]);
+
   const fetchHistory = useCallback(
     async (targetScope: ChatScope) => {
+      const reqGen = ++historyReqGenRef.current;
+      pendingLiveRef.current = [];
       setLoadError(null);
       try {
         const res = await fetch(
           `/api/matches/${encodeURIComponent(matchId)}/chat?scope=${targetScope}&limit=100`,
         );
+        if (reqGen !== historyReqGenRef.current) return;
+        if (res.status === 501) {
+          setPreviewMode(true);
+          setMessages([]);
+          setLoadError(null);
+          return;
+        }
+        if (res.status === 404) {
+          setPreviewMode(false);
+          setMessages([]);
+          setLoadError("Chat is unavailable for this match.");
+          return;
+        }
         if (!res.ok) {
           throw new Error(`Could not load chat (${res.status})`);
         }
         const data = (await res.json()) as { messages?: ChatMessageItem[] };
-        setMessages(data.messages ?? []);
+        if (reqGen !== historyReqGenRef.current) return;
+        const snapshot = data.messages ?? [];
+        const buffered = pendingLiveRef.current;
+        pendingLiveRef.current = [];
+        setPreviewMode(false);
+        setMessages(() => {
+          const seen = new Set<string>();
+          const merged: ChatMessageItem[] = [];
+          for (const msg of [...snapshot, ...buffered]) {
+            if (!msg.id || seen.has(msg.id)) continue;
+            seen.add(msg.id);
+            merged.push(msg);
+          }
+          return merged.slice(-200);
+        });
       } catch (err) {
+        if (reqGen !== historyReqGenRef.current) return;
         setLoadError(err instanceof Error ? err.message : "Could not load chat.");
       } finally {
-        setLoading(false);
+        if (reqGen === historyReqGenRef.current) {
+          setLoading(false);
+        }
       }
     },
     [matchId],
@@ -162,6 +242,9 @@ export function FanChatPanel({ matchId = "demo" }: { matchId?: string }) {
   useEffect(() => {
     setLoading(true);
     void fetchHistory(scope);
+    return () => {
+      historyReqGenRef.current += 1;
+    };
   }, [scope, fetchHistory]);
 
   // Re-sync missed chat messages whenever the shared WS reconnects to open
@@ -179,6 +262,10 @@ export function FanChatPanel({ matchId = "demo" }: { matchId?: string }) {
       if (evt.type === "chat_message") {
         const incoming = evt.message as ChatMessageItem | undefined;
         if (!incoming || !incoming.id) return;
+        setPreviewMode(false);
+        if (!pendingLiveRef.current.some((m) => m.id === incoming.id)) {
+          pendingLiveRef.current = [...pendingLiveRef.current, incoming].slice(-100);
+        }
         setMessages((prev) => {
           if (prev.some((m) => m.id === incoming.id)) return prev;
           return [...prev, incoming].slice(-200);
@@ -203,6 +290,8 @@ export function FanChatPanel({ matchId = "demo" }: { matchId?: string }) {
           );
         }
         if (scopeRef.current === "match") {
+          historyReqGenRef.current += 1;
+          pendingLiveRef.current = [];
           setMessages([]);
         }
       }
@@ -226,7 +315,7 @@ export function FanChatPanel({ matchId = "demo" }: { matchId?: string }) {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!token || submitting || blockedReason || retryAfter > 0) return;
+    if (!token || submitting || blockedReason || retryAfter > 0 || previewMode) return;
     const trimmed = text.trim();
     if (!trimmed) return;
     if (trimmed.length > MAX_TEXT_LENGTH) {
@@ -247,6 +336,16 @@ export function FanChatPanel({ matchId = "demo" }: { matchId?: string }) {
         },
         body: JSON.stringify({ text: trimmed }),
       });
+
+      if (res.status === 501) {
+        setPreviewMode(true);
+        setSendError(null);
+        return;
+      }
+      if (res.status === 404) {
+        setSendError("Chat is unavailable for this match.");
+        return;
+      }
 
       const body = (await res.json().catch(() => ({}))) as {
         message?: ChatMessageItem;
@@ -300,10 +399,14 @@ export function FanChatPanel({ matchId = "demo" }: { matchId?: string }) {
       }
 
       if (body.message) {
+        const sentMsg = body.message;
+        if (!pendingLiveRef.current.some((m) => m.id === sentMsg.id)) {
+          pendingLiveRef.current = [...pendingLiveRef.current, sentMsg].slice(-100);
+        }
         setMessages((prev) =>
-          prev.some((m) => m.id === body.message!.id)
+          prev.some((m) => m.id === sentMsg.id)
             ? prev
-            : [...prev, body.message!].slice(-200),
+            : [...prev, sentMsg].slice(-200),
         );
       }
       setText("");
@@ -315,32 +418,53 @@ export function FanChatPanel({ matchId = "demo" }: { matchId?: string }) {
     }
   };
 
-  const timeline = buildTimeline(messages, liveTransitions);
+  const timeline = buildTimeline(messages, liveTransitions, scope);
+  const currentUserId = decodeTokenUserId(token);
+  const statusDotClass =
+    wsStatus === "open"
+      ? styles.statusOpen
+      : wsStatus === "offline"
+        ? styles.statusOffline
+        : styles.statusPending;
+  const statusLabel =
+    wsStatus === "open"
+      ? "Live connection"
+      : wsStatus === "offline"
+        ? "Offline"
+        : "Connecting";
+  const charCountClass =
+    text.length >= MAX_TEXT_LENGTH
+      ? `${styles.charCount} ${styles.charCountLimit}`
+      : text.length >= MAX_TEXT_LENGTH - 30
+        ? `${styles.charCount} ${styles.charCountNear}`
+        : styles.charCount;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          gap: "0.5rem",
-          flexWrap: "wrap",
-        }}
-      >
-        <div>
-          <h2 style={{ fontSize: "1rem", marginBottom: "0.15rem" }}>Fan Chat</h2>
-          <p className="muted" style={{ fontSize: "0.78rem" }}>
+    <section className={styles.panel} aria-label="Fan Chat">
+      <div className={styles.header}>
+        <div className={styles.headerMeta}>
+          <div className={styles.titleRow}>
+            <span
+              className={`${styles.statusDot} ${statusDotClass}`}
+              title={statusLabel}
+              aria-label={statusLabel}
+            />
+            <h2 className={styles.title}>Fan Chat</h2>
+            <span className={styles.countPill} aria-label={`${messages.length} messages`}>
+              {messages.length}
+            </span>
+          </div>
+          <p className={styles.subtitle}>
             {scope === "tournament"
               ? "Continuous tournament room · 5 msgs / 10s"
               : "Current match only · 5 msgs / 10s"}
           </p>
         </div>
 
-        <div style={{ display: "flex", gap: "0.35rem" }} role="group" aria-label="Chat room scope">
+        <div className={styles.scopeToggle} role="group" aria-label="Chat room scope">
           <button
             type="button"
-            className={scope === "tournament" ? "pill-btn pill-btn-active" : "pill-btn"}
+            className={`${styles.scopeBtn} ${scope === "tournament" ? styles.scopeBtnActive : ""}`}
             onClick={() => setScope("tournament")}
             aria-pressed={scope === "tournament"}
           >
@@ -348,7 +472,7 @@ export function FanChatPanel({ matchId = "demo" }: { matchId?: string }) {
           </button>
           <button
             type="button"
-            className={scope === "match" ? "pill-btn pill-btn-active" : "pill-btn"}
+            className={`${styles.scopeBtn} ${scope === "match" ? styles.scopeBtnActive : ""}`}
             onClick={() => setScope("match")}
             aria-pressed={scope === "match"}
           >
@@ -357,23 +481,17 @@ export function FanChatPanel({ matchId = "demo" }: { matchId?: string }) {
         </div>
       </div>
 
-      {loadError && (
-        <div
-          role="alert"
-          style={{
-            padding: "0.6rem 0.75rem",
-            borderRadius: "0.5rem",
-            border: "1px solid rgba(248, 113, 113, 0.4)",
-            background: "rgba(127, 29, 29, 0.25)",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "0.5rem",
-            flexWrap: "wrap",
-          }}
-        >
-          <span style={{ fontSize: "0.82rem", color: "#fca5a5" }}>{loadError}</span>
-          <button type="button" className="mini-btn" onClick={() => void fetchHistory(scope)}>
+      {previewMode && (
+        <div className={styles.previewBanner} role="status">
+          <span className={styles.previewBadge}>Preview</span>
+          <span>{PREVIEW_MESSAGE}</span>
+        </div>
+      )}
+
+      {loadError && !previewMode && (
+        <div className={styles.loadError} role="alert">
+          <span>{loadError}</span>
+          <button type="button" className={styles.retryBtn} onClick={() => void fetchHistory(scope)}>
             Retry
           </button>
         </div>
@@ -382,176 +500,125 @@ export function FanChatPanel({ matchId = "demo" }: { matchId?: string }) {
       <div
         ref={scrollRef}
         onScroll={handleScroll}
+        className={styles.feed}
         role="log"
         aria-live="polite"
         aria-label="Live fan chat messages"
-        style={{
-          maxHeight: "340px",
-          minHeight: "180px",
-          overflowY: "auto",
-          display: "flex",
-          flexDirection: "column",
-          gap: "0.5rem",
-          padding: "0.6rem",
-          borderRadius: "0.65rem",
-          background: "var(--surface-elevated)",
-          border: "1px solid var(--border)",
-        }}
       >
         {loading ? (
-          <p className="muted" style={{ fontSize: "0.84rem" }}>
-            Loading fan chat…
-          </p>
+          <p className={styles.feedEmpty}>Loading fan chat…</p>
         ) : timeline.length === 0 ? (
-          <p className="muted" style={{ fontSize: "0.84rem" }}>
-            No messages yet. Kick off the match banter!
+          <p className={styles.feedEmpty}>
+            {previewMode
+              ? `No live messages in the ${scope === "tournament" ? "Tournament" : "This Match"} room yet. Switch rooms above to preview both scopes.`
+              : "No messages yet. Kick off the match banter!"}
           </p>
         ) : (
-          timeline.map((item) =>
-            item.kind === "divider" ? (
-              <div
-                key={item.id}
-                style={{
-                  textAlign: "center",
-                  margin: "0.2rem 0",
-                }}
-              >
-                <span
-                  className="status-pill"
-                  style={{ fontSize: "0.72rem", opacity: 0.9 }}
-                >
-                  — {item.label} —
-                </span>
-              </div>
-            ) : (
-              <div
-                key={item.id}
-                style={{
-                  padding: "0.45rem 0.65rem",
-                  borderRadius: "0.55rem",
-                  background: "var(--surface)",
-                  border: "1px solid var(--border)",
-                  overflowWrap: "anywhere",
-                }}
-              >
-                <div
-                  style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "0.4rem",
-                    marginBottom: "0.18rem",
-                  }}
-                >
-                  <span style={{ display: "flex", alignItems: "center", gap: "0.35rem", flexWrap: "wrap" }}>
-                    <strong style={{ fontSize: "0.82rem" }}>{item.msg.userName}</strong>
-                    {item.msg.userRole === "admin" && (
-                      <span
-                        className="status-pill"
-                        style={{
-                          fontSize: "0.66rem",
-                          padding: "0.1rem 0.35rem",
-                          color: "#86efac",
-                          borderColor: "rgba(34, 197, 94, 0.45)",
-                        }}
-                      >
-                        Admin
-                      </span>
-                    )}
-                  </span>
-                  <span className="muted" style={{ fontSize: "0.7rem", flexShrink: 0 }}>
-                    {formatTime(item.msg.createdAt)}
-                  </span>
+          timeline.map((item) => {
+            if (item.kind === "divider") {
+              return (
+                <div key={item.id} className={styles.divider}>
+                  <span className={styles.dividerLabel}>{item.label}</span>
                 </div>
-                <p style={{ fontSize: "0.88rem", lineHeight: 1.35, margin: 0 }}>
-                  {item.msg.text}
-                </p>
-              </div>
-            ),
-          )
+              );
+            }
+            const isOwn = Boolean(currentUserId && item.msg.userId === currentUserId);
+            const isAdmin = item.msg.userRole === "admin";
+            const rowClasses = [
+              styles.messageRow,
+              isOwn ? styles.messageRowOwn : "",
+              isAdmin ? styles.messageRowAdmin : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
+            const avatarClasses = [
+              styles.avatar,
+              isAdmin ? styles.avatarAdmin : isOwn ? styles.avatarOwn : "",
+            ]
+              .filter(Boolean)
+              .join(" ");
+
+            return (
+              <article key={item.id} className={rowClasses}>
+                <div className={avatarClasses} aria-hidden="true">
+                  {getInitials(item.msg.userName)}
+                </div>
+                <div className={styles.messageBody}>
+                  <div className={styles.messageHeader}>
+                    <span className={styles.authorGroup}>
+                      <strong className={styles.authorName} title={item.msg.userName}>
+                        {item.msg.userName}
+                      </strong>
+                      {isAdmin && <span className={styles.adminBadge}>ADMIN</span>}
+                    </span>
+                    <span className={styles.timestamp}>{formatTime(item.msg.createdAt)}</span>
+                  </div>
+                  <p className={styles.messageText}>{item.msg.text}</p>
+                </div>
+              </article>
+            );
+          })
         )}
       </div>
 
       {rejection && (
-        <div
-          role="alert"
-          style={{
-            padding: "0.6rem 0.75rem",
-            borderRadius: "0.55rem",
-            border: "1px solid rgba(248, 113, 113, 0.55)",
-            background: "rgba(127, 29, 29, 0.3)",
-            fontSize: "0.82rem",
-            display: "flex",
-            flexDirection: "column",
-            gap: "0.2rem",
-          }}
-        >
-          <div style={{ display: "flex", justifyContent: "space-between", gap: "0.5rem", flexWrap: "wrap" }}>
-            <strong style={{ color: "#fca5a5" }}>
+        <div className={styles.rejectionCard} role="alert">
+          <div className={styles.rejectionHeader}>
+            <strong className={styles.rejectionTitle}>
               Blocked · {rejection.category.replaceAll("_", " ")}
             </strong>
-            <span className="status-pill" style={{ fontSize: "0.68rem" }}>
-              {formatSourceLabel(rejection.source)}
-            </span>
+            <span className={styles.sourcePill}>{formatSourceLabel(rejection.source)}</span>
           </div>
-          <span>{rejection.reason}</span>
+          <p className={styles.rejectionReason}>{rejection.reason}</p>
           {rejection.strikeCount !== undefined && (
-            <span className="muted" style={{ fontSize: "0.75rem", color: "#fecaca" }}>
-              Strike {rejection.strikeCount}/5 — repeated abuse may suspend your account.
-            </span>
+            <p className={styles.strikeNote}>
+              Strike {rejection.strikeCount}/5 — repeated abuse may suspend your account.{" "}
+              <button
+                type="button"
+                className={styles.rulesLink}
+                onClick={() => setShowRules(true)}
+              >
+                Community Rules
+              </button>
+            </p>
+          )}
+          {rejection.strikeCount === undefined && (
+            <p className={styles.strikeNote}>
+              <button
+                type="button"
+                className={styles.rulesLink}
+                onClick={() => setShowRules(true)}
+              >
+                Community Rules
+              </button>
+            </p>
           )}
         </div>
       )}
 
       {sendError && !blockedReason && (
-        <p role="alert" style={{ color: "#fca5a5", fontSize: "0.8rem", margin: 0 }}>
+        <p className={styles.sendError} role="alert">
           {retryAfter > 0 ? `Rate limit reached. Retry in ${retryAfter}s.` : sendError}
         </p>
       )}
 
       {blockedReason ? (
-        <div
-          role="alert"
-          style={{
-            padding: "0.65rem 0.75rem",
-            borderRadius: "0.55rem",
-            border: "1px solid rgba(248, 113, 113, 0.5)",
-            background: "rgba(127, 29, 29, 0.3)",
-            fontSize: "0.84rem",
-            color: "#fca5a5",
-          }}
-        >
+        <div className={styles.blockedCard} role="alert">
           {blockedReason}
         </div>
       ) : !token ? (
-        <div
-          style={{
-            padding: "0.65rem 0.75rem",
-            borderRadius: "0.55rem",
-            border: "1px solid var(--border)",
-            background: "var(--surface-elevated)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "0.5rem",
-            flexWrap: "wrap",
-          }}
-        >
-          <span className="muted" style={{ fontSize: "0.82rem" }}>
-            Sign in to join the live match chat.
-          </span>
-          <Link href="/login" className="mini-btn mini-btn-accent" style={{ textDecoration: "none" }}>
+        <div className={styles.signInBar}>
+          <span className={styles.signInCopy}>Sign in to join the live match chat.</span>
+          <Link href="/login" className={styles.signInBtn}>
             Sign In
           </Link>
         </div>
       ) : (
-        <form
-          onSubmit={(e) => void handleSubmit(e)}
-          style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}
-        >
-          <div style={{ display: "flex", gap: "0.45rem", alignItems: "stretch" }}>
+        <form className={styles.composerForm} onSubmit={(e) => void handleSubmit(e)}>
+          <div className={styles.composerRow}>
             <input
               type="text"
+              className={styles.input}
               value={text}
               onChange={(e) => {
                 setText(e.target.value);
@@ -559,38 +626,91 @@ export function FanChatPanel({ matchId = "demo" }: { matchId?: string }) {
                 if (sendError && retryAfter === 0) setSendError(null);
               }}
               maxLength={MAX_TEXT_LENGTH}
-              placeholder="Share your reaction…"
+              placeholder={
+                previewMode
+                  ? "Live chat will enable once moderation backend deploys…"
+                  : "Share your reaction…"
+              }
               aria-label="Fan chat message"
-              disabled={submitting}
-              style={{
-                flex: 1,
-                minWidth: 0,
-                minHeight: "44px",
-                padding: "0.55rem 0.75rem",
-                borderRadius: "0.55rem",
-                border: "1px solid var(--border)",
-                background: "var(--surface-elevated)",
-                color: "var(--text)",
-                fontSize: "0.9rem",
-              }}
+              disabled={submitting || previewMode}
             />
             <button
               type="submit"
-              className="pill-btn pill-btn-active"
-              disabled={submitting || !text.trim() || retryAfter > 0}
-              style={{ minHeight: "44px", minWidth: "72px", flexShrink: 0 }}
+              className={styles.sendBtn}
+              disabled={submitting || previewMode || !text.trim() || retryAfter > 0}
             >
               {retryAfter > 0 ? `${retryAfter}s` : submitting ? "…" : "Send"}
             </button>
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.72rem" }} className="muted">
-            <span>AI-moderated · keep banter fun</span>
-            <span>
+          <div className={styles.composerMeta}>
+            <span className={styles.composerMetaLeft}>
+              <span>AI-moderated · keep banter fun</span>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                className={styles.rulesLink}
+                onClick={() => setShowRules(true)}
+              >
+                Community Rules
+              </button>
+            </span>
+            <span className={charCountClass}>
               {text.length}/{MAX_TEXT_LENGTH}
             </span>
           </div>
         </form>
       )}
-    </div>
+
+      {showRules && (
+        <div
+          className={styles.rulesOverlay}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="fan-chat-rules-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowRules(false);
+          }}
+        >
+          <div className={styles.rulesModal}>
+            <div className={styles.rulesModalHeader}>
+              <h3 id="fan-chat-rules-title" className={styles.rulesModalTitle}>
+                Community Rules
+              </h3>
+              <button
+                type="button"
+                className={styles.rulesCloseBtn}
+                onClick={() => setShowRules(false)}
+                aria-label="Close community rules"
+              >
+                Close
+              </button>
+            </div>
+            <ul className={styles.rulesList}>
+              <li>
+                <strong>Keep banter respectful:</strong> No hate speech, harassment, threats, or
+                explicit abuse.
+              </li>
+              <li>
+                <strong>No spam or flooding:</strong> Avoid repeated messages, excessive repeated
+                characters, or emoji floods.
+              </li>
+              <li>
+                <strong>Rate limit:</strong> Up to <strong>5 messages per 10 seconds</strong> per
+                user.
+              </li>
+              <li>
+                <strong>3-stage moderation:</strong> Messages are checked by deterministic rules and
+                AI moderation before posting.
+              </li>
+              <li>
+                <strong>Strike system:</strong> Blocked messages across Fan Chat and Ask AI count
+                toward your strikes. Accounts exceeding <strong>5 strikes</strong> are flagged for
+                moderator review and may be suspended.
+              </li>
+            </ul>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }

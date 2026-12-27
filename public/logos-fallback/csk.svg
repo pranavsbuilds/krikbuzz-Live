@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Chennai Super Kings">
+  <rect x="4" y="4" width="120" height="120" rx="26" fill="#F9CD05" stroke="#060e20" stroke-width="6"/>
+  <rect x="12" y="12" width="104" height="104" rx="20" fill="none" stroke="#1e1b02" stroke-opacity="0.22" stroke-width="2"/>
+  <text x="64" y="75" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-size="34" font-weight="800" letter-spacing="1" fill="#1e1b02">CSK</text>
+</svg>

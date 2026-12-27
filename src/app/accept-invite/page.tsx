@@ -10,16 +10,7 @@ import {
   getPasswordStrengthInfo,
   validatePasswordStrength,
 } from "@/lib/auth-validation";
-
-const INPUT_STYLE: React.CSSProperties = {
-  width: "100%",
-  padding: "0.6rem 0.75rem",
-  borderRadius: "0.5rem",
-  border: "1px solid var(--border)",
-  background: "var(--surface-elevated)",
-  color: "var(--text)",
-  fontSize: "0.95rem",
-};
+import styles from "../login/auth.module.css";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -101,21 +92,36 @@ function AcceptInviteForm() {
   };
 
   return (
-    <section className="card">
-      <h1 style={{ fontSize: "1.2rem", marginBottom: "0.3rem" }}>
-        Accept Admin Invite
-      </h1>
-      <p className="muted" style={{ marginBottom: "1rem" }}>
-        Redeem your one-time invite link to create an admin account.
-      </p>
+    <section className={styles.card}>
+      <div className={styles.brandHeader}>
+        <div className={styles.logoWrap}>
+          <img
+            src="/logo.svg"
+            alt="Krikbuzz Live"
+            width={48}
+            height={48}
+            className={styles.logoImg}
+          />
+        </div>
+        <p className={styles.wordmark}>
+          KRIKBUZZ <span className={styles.wordmarkAccent}>LIVE</span>
+        </p>
+        <span className={styles.roleBadge}>Admin Onboarding</span>
+        <h1 className={styles.heading}>Accept Admin Invite</h1>
+        <p className={styles.subtitle}>
+          Redeem your one-time invite link to create an admin account.
+        </p>
+      </div>
 
-      <form
-        onSubmit={handleSubmit}
-        style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}
-      >
-        {!queryToken && (
-          <label style={{ display: "flex", flexDirection: "column", gap: "0.3rem" }}>
-            <span className="muted">Invite Token</span>
+      <form onSubmit={handleSubmit} className={styles.form}>
+        {queryToken ? (
+          <p className={styles.infoBanner}>
+            Invite token attached from your link. Complete your details below to
+            activate admin access.
+          </p>
+        ) : (
+          <label className={styles.field}>
+            <span className={styles.label}>Invite Token</span>
             <input
               type="text"
               required
@@ -124,13 +130,13 @@ function AcceptInviteForm() {
               value={token}
               onChange={(e) => setToken(e.target.value)}
               placeholder="Paste invite token"
-              style={INPUT_STYLE}
+              className={styles.input}
             />
           </label>
         )}
 
-        <label style={{ display: "flex", flexDirection: "column", gap: "0.3rem" }}>
-          <span className="muted">Admin Email</span>
+        <label className={styles.field}>
+          <span className={styles.label}>Admin Email</span>
           <input
             type="email"
             required
@@ -140,12 +146,14 @@ function AcceptInviteForm() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="admin@example.com"
-            style={INPUT_STYLE}
+            className={styles.input}
           />
         </label>
 
-        <label style={{ display: "flex", flexDirection: "column", gap: "0.3rem" }}>
-          <span className="muted">Display Name (2–80 chars)</span>
+        <label className={styles.field}>
+          <span className={styles.label}>
+            Display Name <span className={styles.labelHint}>(2–80 chars)</span>
+          </span>
           <input
             type="text"
             required
@@ -156,24 +164,21 @@ function AcceptInviteForm() {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Match Ops"
-            style={INPUT_STYLE}
+            className={styles.input}
           />
         </label>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "0.3rem" }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-            }}
-          >
-            <label htmlFor="invite-password" className="muted">
-              Password (8+ chars, letter &amp; number)
+        <div className={styles.field}>
+          <div className={styles.labelRow}>
+            <label htmlFor="invite-password" className={styles.label}>
+              Password{" "}
+              <span className={styles.labelHint}>
+                (8+ chars, letter &amp; number)
+              </span>
             </label>
             <button
               type="button"
-              className="mini-btn"
+              className={styles.toggleBtn}
               onClick={() => setShowPassword((prev) => !prev)}
             >
               {showPassword ? "Hide" : "Show"}
@@ -190,28 +195,28 @@ function AcceptInviteForm() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="At least 8 characters"
-            style={INPUT_STYLE}
+            className={styles.input}
           />
           {password.length > 0 && (
-            <div style={{ marginTop: "0.2rem" }}>
-              <div style={{ display: "flex", gap: "0.25rem", marginBottom: "0.2rem" }}>
+            <div className={styles.strengthWrap}>
+              <div className={styles.strengthBars}>
                 {[1, 2, 3, 4].map((level) => (
                   <span
                     key={level}
+                    className={styles.strengthBar}
                     style={{
-                      flex: 1,
-                      height: "4px",
-                      borderRadius: "999px",
                       background:
-                        strength.score >= level ? strength.color : "var(--border)",
+                        strength.score >= level
+                          ? strength.color
+                          : "var(--track-bg)",
                     }}
                   />
                 ))}
               </div>
-              <p className="muted" style={{ fontSize: "0.75rem", color: strength.color }}>
+              <p className={styles.strengthText}>
                 Strength: {strength.label}
                 {strength.suggestions.length > 0 && (
-                  <span style={{ color: "var(--muted)" }}>
+                  <span className={styles.strengthSuggestions}>
                     {" · "}
                     {strength.suggestions.slice(0, 2).join(", ")}
                   </span>
@@ -221,8 +226,8 @@ function AcceptInviteForm() {
           )}
         </div>
 
-        <label style={{ display: "flex", flexDirection: "column", gap: "0.3rem" }}>
-          <span className="muted">Confirm Password</span>
+        <label className={styles.field}>
+          <span className={styles.label}>Confirm Password</span>
           <input
             type={showPassword ? "text" : "password"}
             required
@@ -233,15 +238,12 @@ function AcceptInviteForm() {
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             placeholder="Re-enter password"
-            style={INPUT_STYLE}
+            className={styles.input}
           />
         </label>
 
         {error && (
-          <p
-            role="alert"
-            style={{ color: "#fca5a5", fontSize: "0.85rem", fontWeight: 600 }}
-          >
+          <p role="alert" className={styles.errorBanner}>
             {error}
           </p>
         )}
@@ -249,48 +251,55 @@ function AcceptInviteForm() {
         <button
           type="submit"
           disabled={submitting}
-          className="pill-btn pill-btn-active"
-          style={{ padding: "0.65rem 1rem", fontSize: "0.9rem" }}
+          className={styles.submitBtn}
         >
           {submitting ? "Activating Admin..." : "Activate Admin Account"}
         </button>
       </form>
 
-      <p className="muted" style={{ marginTop: "1rem" }}>
-        Already have an account?{" "}
-        <Link href="/login" style={{ color: "var(--accent)" }}>
-          Sign in
+      <footer className={styles.footer}>
+        <p className={styles.footerText}>
+          Already have an account?{" "}
+          <Link href="/login" className={styles.footerLink}>
+            Sign in
+          </Link>
+        </p>
+        <Link href="/" className={styles.backLink}>
+          &larr; Back to Match Centre
         </Link>
-      </p>
+      </footer>
     </section>
   );
 }
 
 export default function AcceptInvitePage() {
   return (
-    <div className="app-shell">
-      <header className="top-bar">
-        <Link
-          href="/"
-          className="brand"
-          style={{ textDecoration: "none", color: "var(--text)" }}
-        >
-          Krikbuzz Live
-        </Link>
-        <Link
-          href="/"
-          className="mini-btn"
-          style={{ textDecoration: "none", color: "var(--text)" }}
-        >
-          Live Match
-        </Link>
+    <div className={styles.page}>
+      <header className={styles.topBar}>
+        <div className={styles.topBarInner}>
+          <Link href="/" className={styles.topBrand}>
+            <img
+              src="/logo.svg"
+              alt="Krikbuzz Live"
+              width={28}
+              height={28}
+              className={styles.topBrandLogo}
+            />
+            <span>
+              KRIKBUZZ <span className={styles.wordmarkAccent}>LIVE</span>
+            </span>
+          </Link>
+          <Link href="/" className={styles.topBackLink}>
+            Match Centre
+          </Link>
+        </div>
       </header>
 
-      <main className="main-content">
+      <main className={styles.main}>
         <Suspense
           fallback={
-            <section className="card">
-              <p className="muted">Loading invite...</p>
+            <section className={styles.card}>
+              <p className={styles.loadingText}>Loading invite...</p>
             </section>
           }
         >

@@ -54,7 +54,7 @@ export interface PasswordStrengthInfo {
 
 export function getPasswordStrengthInfo(password: string): PasswordStrengthInfo {
   if (!password) {
-    return { score: 0, label: "", color: "var(--border)", suggestions: [] };
+    return { score: 0, label: "", color: "var(--track-bg)", suggestions: [] };
   }
 
   const suggestions: string[] = [];

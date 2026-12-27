@@ -110,13 +110,13 @@ const SCENARIOS = [
   "end_of_over",
 ] as const;
 
-function badgeForBall(ball: BallEvent): { label: string; bg: string; color: string } {
-  if (ball.isWicket) return { label: "W", bg: "rgba(239,68,68,0.22)", color: "#fca5a5" };
-  if (ball.extrasType === "wide") return { label: "WD", bg: "rgba(245,158,11,0.22)", color: "#fcd34d" };
-  if (ball.extrasType === "no_ball") return { label: `NB+${ball.runsOffBat}`, bg: "rgba(245,158,11,0.22)", color: "#fcd34d" };
-  if (ball.runsOffBat === 6) return { label: "6", bg: "rgba(168,85,247,0.22)", color: "#d8b4fe" };
-  if (ball.runsOffBat === 4) return { label: "4", bg: "rgba(34,197,94,0.22)", color: "#86efac" };
-  return { label: String(ball.totalRuns), bg: "rgba(148,163,184,0.16)", color: "#e2e8f0" };
+function badgeForBall(ball: BallEvent): { label: string; bg: string; color: string; border: string } {
+  if (ball.isWicket) return { label: "W", bg: "var(--live-bg)", color: "var(--live-fg)", border: "var(--live-border)" };
+  if (ball.extrasType === "wide") return { label: "WD", bg: "var(--upcoming-bg)", color: "var(--upcoming-fg)", border: "var(--upcoming-border)" };
+  if (ball.extrasType === "no_ball") return { label: `NB+${ball.runsOffBat}`, bg: "var(--upcoming-bg)", color: "var(--upcoming-fg)", border: "var(--upcoming-border)" };
+  if (ball.runsOffBat === 6) return { label: "6", bg: "var(--six-bg)", color: "var(--six-fg)", border: "var(--six-border)" };
+  if (ball.runsOffBat === 4) return { label: "4", bg: "var(--result-bg)", color: "var(--result-fg)", border: "var(--result-border)" };
+  return { label: String(ball.totalRuns), bg: "var(--track-bg)", color: "var(--text-primary)", border: "var(--outline)" };
 }
 
 export default function SimulatorTestPage() {
@@ -329,12 +329,13 @@ export default function SimulatorTestPage() {
             type="button"
             onClick={handleToggleConnection}
             style={{
-              background: "var(--surface-elevated)",
-              color: "var(--text)",
-              border: "1px solid var(--border)",
+              background: "var(--surface-subtle)",
+              color: "var(--text-primary)",
+              border: "1.5px solid var(--outline)",
               borderRadius: "0.45rem",
               padding: "0.25rem 0.55rem",
               fontSize: "0.75rem",
+              fontWeight: 600,
               cursor: "pointer",
             }}
           >
@@ -370,7 +371,7 @@ export default function SimulatorTestPage() {
                 {scorecard ? `${scorecard.overs} ov · CRR ${scorecard.runRate.toFixed(2)}` : "0.0 ov"}
               </p>
               {scorecard?.target !== null && scorecard?.target !== undefined && (
-                <p style={{ fontSize: "0.78rem", color: "#86efac", fontWeight: 600 }}>
+                <p style={{ fontSize: "0.78rem", color: "var(--result-fg)", fontWeight: 700 }}>
                   Target: {scorecard.target}
                 </p>
               )}
@@ -392,11 +393,12 @@ export default function SimulatorTestPage() {
                 <div
                   key={f.id}
                   style={{
-                    background: "var(--surface-elevated)",
-                    border: `1px solid ${f.status === "live" ? "var(--accent)" : "var(--border)"}`,
+                    background: "var(--surface-subtle)",
+                    border: `1.5px solid ${f.status === "live" ? "var(--accent)" : "var(--outline)"}`,
                     borderRadius: "0.5rem",
                     padding: "0.4rem 0.55rem",
                     fontSize: "0.75rem",
+                    color: "var(--text-primary)",
                   }}
                 >
                   <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "0.15rem" }}>
@@ -437,9 +439,9 @@ export default function SimulatorTestPage() {
                 aria-label="Admin Bearer JWT"
                 style={{
                   width: "100%",
-                  background: "var(--bg)",
-                  color: "var(--text)",
-                  border: "1px solid var(--border)",
+                  background: "var(--surface)",
+                  color: "var(--text-primary)",
+                  border: "1.5px solid var(--outline)",
                   borderRadius: "0.45rem",
                   padding: "0.45rem 0.6rem",
                   fontSize: "0.8rem",
@@ -452,12 +454,13 @@ export default function SimulatorTestPage() {
                     type="button"
                     onClick={() => void handleSimulate(sc)}
                     style={{
-                      background: "var(--surface-elevated)",
-                      color: "var(--text)",
-                      border: "1px solid var(--border)",
+                      background: "var(--surface-subtle)",
+                      color: "var(--text-primary)",
+                      border: "1.5px solid var(--outline)",
                       borderRadius: "0.4rem",
                       padding: "0.3rem 0.55rem",
                       fontSize: "0.75rem",
+                      fontWeight: 600,
                       cursor: "pointer",
                     }}
                   >
@@ -498,8 +501,8 @@ export default function SimulatorTestPage() {
                       gap: "0.6rem",
                       alignItems: "start",
                       padding: "0.5rem 0.6rem",
-                      background: "var(--surface-elevated)",
-                      border: "1px solid var(--border)",
+                      background: "var(--surface-subtle)",
+                      border: "1.5px solid var(--outline)",
                       borderRadius: "0.5rem",
                     }}
                   >
@@ -516,6 +519,7 @@ export default function SimulatorTestPage() {
                           fontSize: "0.78rem",
                           background: badge.bg,
                           color: badge.color,
+                          border: `1.5px solid ${badge.border}`,
                         }}
                       >
                         {badge.label}
@@ -561,7 +565,7 @@ export default function SimulatorTestPage() {
             <ul style={{ listStyle: "none", display: "flex", flexDirection: "column", gap: "0.25rem", fontSize: "0.75rem" }}>
               {events.map((evt) => (
                 <li key={evt.id} className="muted">
-                  <strong style={{ color: "var(--text)" }}>[{evt.time}] {evt.type}:</strong>{" "}
+                  <strong style={{ color: "var(--text-primary)" }}>[{evt.time}] {evt.type}:</strong>{" "}
                   {evt.summary}
                 </li>
               ))}

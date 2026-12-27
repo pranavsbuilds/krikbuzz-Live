@@ -5,16 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState, type FormEvent } from "react";
 import { TOKEN_STORAGE_KEY } from "@/components/AuthBar";
 import { MAX_PASSWORD_LENGTH, sanitizeRedirect } from "@/lib/auth-validation";
-
-const INPUT_STYLE: React.CSSProperties = {
-  width: "100%",
-  padding: "0.6rem 0.75rem",
-  borderRadius: "0.5rem",
-  border: "1px solid var(--border)",
-  background: "var(--surface-elevated)",
-  color: "var(--text)",
-  fontSize: "0.95rem",
-};
+import styles from "./auth.module.css";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -68,18 +59,29 @@ function LoginForm() {
   };
 
   return (
-    <section className="card">
-      <h1 style={{ fontSize: "1.2rem", marginBottom: "0.3rem" }}>Sign In</h1>
-      <p className="muted" style={{ marginBottom: "1rem" }}>
-        Sign in to place over predictions or access admin controls.
-      </p>
+    <section className={styles.card}>
+      <div className={styles.brandHeader}>
+        <div className={styles.logoWrap}>
+          <img
+            src="/logo.svg"
+            alt="Krikbuzz Live"
+            width={48}
+            height={48}
+            className={styles.logoImg}
+          />
+        </div>
+        <p className={styles.wordmark}>
+          KRIKBUZZ <span className={styles.wordmarkAccent}>LIVE</span>
+        </p>
+        <h1 className={styles.heading}>Sign In</h1>
+        <p className={styles.subtitle}>
+          Sign in to place over predictions or access admin controls.
+        </p>
+      </div>
 
-      <form
-        onSubmit={handleSubmit}
-        style={{ display: "flex", flexDirection: "column", gap: "0.85rem" }}
-      >
-        <label style={{ display: "flex", flexDirection: "column", gap: "0.3rem" }}>
-          <span className="muted">Email</span>
+      <form onSubmit={handleSubmit} className={styles.form}>
+        <label className={styles.field}>
+          <span className={styles.label}>Email</span>
           <input
             type="email"
             required
@@ -89,24 +91,18 @@ function LoginForm() {
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
-            style={INPUT_STYLE}
+            className={styles.input}
           />
         </label>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "0.3rem" }}>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-            }}
-          >
-            <label htmlFor="login-password" className="muted">
+        <div className={styles.field}>
+          <div className={styles.labelRow}>
+            <label htmlFor="login-password" className={styles.label}>
               Password
             </label>
             <button
               type="button"
-              className="mini-btn"
+              className={styles.toggleBtn}
               onClick={() => setShowPassword((prev) => !prev)}
             >
               {showPassword ? "Hide" : "Show"}
@@ -122,15 +118,12 @@ function LoginForm() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="••••••••"
-            style={INPUT_STYLE}
+            className={styles.input}
           />
         </div>
 
         {error && (
-          <p
-            role="alert"
-            style={{ color: "#fca5a5", fontSize: "0.85rem", fontWeight: 600 }}
-          >
+          <p role="alert" className={styles.errorBanner}>
             {error}
           </p>
         )}
@@ -138,48 +131,55 @@ function LoginForm() {
         <button
           type="submit"
           disabled={submitting}
-          className="pill-btn pill-btn-active"
-          style={{ padding: "0.65rem 1rem", fontSize: "0.9rem" }}
+          className={styles.submitBtn}
         >
           {submitting ? "Signing In..." : "Sign In"}
         </button>
       </form>
 
-      <p className="muted" style={{ marginTop: "1rem" }}>
-        New fan?{" "}
-        <Link href="/signup" style={{ color: "var(--accent)" }}>
-          Create a free fan account
+      <footer className={styles.footer}>
+        <p className={styles.footerText}>
+          New fan?{" "}
+          <Link href="/signup" className={styles.footerLink}>
+            Create a free fan account
+          </Link>
+        </p>
+        <Link href="/" className={styles.backLink}>
+          &larr; Back to Match Centre
         </Link>
-      </p>
+      </footer>
     </section>
   );
 }
 
 export default function LoginPage() {
   return (
-    <div className="app-shell">
-      <header className="top-bar">
-        <Link
-          href="/"
-          className="brand"
-          style={{ textDecoration: "none", color: "var(--text)" }}
-        >
-          Krikbuzz Live
-        </Link>
-        <Link
-          href="/"
-          className="mini-btn"
-          style={{ textDecoration: "none", color: "var(--text)" }}
-        >
-          Live Match
-        </Link>
+    <div className={styles.page}>
+      <header className={styles.topBar}>
+        <div className={styles.topBarInner}>
+          <Link href="/" className={styles.topBrand}>
+            <img
+              src="/logo.svg"
+              alt="Krikbuzz Live"
+              width={28}
+              height={28}
+              className={styles.topBrandLogo}
+            />
+            <span>
+              KRIKBUZZ <span className={styles.wordmarkAccent}>LIVE</span>
+            </span>
+          </Link>
+          <Link href="/" className={styles.topBackLink}>
+            Match Centre
+          </Link>
+        </div>
       </header>
 
-      <main className="main-content">
+      <main className={styles.main}>
         <Suspense
           fallback={
-            <section className="card">
-              <p className="muted">Loading sign in...</p>
+            <section className={styles.card}>
+              <p className={styles.loadingText}>Loading sign in...</p>
             </section>
           }
         >

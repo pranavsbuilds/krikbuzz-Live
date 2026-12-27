@@ -1,0 +1,648 @@
+.root {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* Status / Notice / Return Update Banners */
+.noticeCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--upcoming-bg);
+  border: 1.5px solid var(--upcoming-border);
+  box-shadow: var(--shadow-sm);
+}
+
+.noticeText {
+  margin: 0;
+  color: var(--upcoming-fg);
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.stateCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 14px 16px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1.5px solid var(--container-border);
+  box-shadow: var(--shadow-sm);
+}
+
+.stateTitle {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.stateSubtitle {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.finalSummary {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  border: 1.5px solid var(--outline);
+}
+
+.finalMatchup {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--text-primary);
+  margin: 0;
+}
+
+.finalRoundMeta {
+  color: var(--text-secondary);
+  font-weight: 600;
+  font-size: 0.82rem;
+}
+
+.finalResult {
+  margin: 0;
+  color: var(--on-primary-container);
+  font-weight: 700;
+  font-size: 0.86rem;
+}
+
+.championText {
+  margin: 0;
+  color: var(--upcoming-fg);
+  background: var(--upcoming-bg);
+  border: 1.5px solid var(--upcoming-border);
+  border-radius: var(--radius-sm);
+  padding: 0.35rem 0.65rem;
+  width: fit-content;
+  font-weight: 700;
+  font-size: 0.86rem;
+}
+
+.inningsScores {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0.45rem;
+}
+
+.inningsScorePill {
+  margin: 0;
+  padding: 0.38rem 0.6rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1.5px solid var(--outline);
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.stateActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.15rem;
+}
+
+/* Replay Controls Deck */
+.replayBar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--primary-container);
+  border: 1.5px solid var(--container-border);
+  box-shadow: var(--shadow-sm);
+}
+
+.replayRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.replayMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--on-primary-container);
+  font-variant-numeric: tabular-nums;
+}
+
+.replayDot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.22);
+  flex-shrink: 0;
+}
+
+.replayProgressTrack {
+  width: 100%;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--track-bg);
+  overflow: hidden;
+}
+
+.replayProgressFill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+
+/* Action Buttons (consistent >=36px hit target) */
+.pillBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 38px;
+  padding: 0.45rem 0.9rem;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--outline);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.pillBtn:hover {
+  background: var(--primary-container);
+  border-color: var(--accent);
+  color: var(--on-primary-container);
+}
+
+.pillBtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pillBtnActive {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+
+.pillBtnActive:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--on-primary);
+}
+
+.miniBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0.32rem 0.72rem;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--outline);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.miniBtn:hover {
+  background: var(--primary-container);
+  border-color: var(--accent);
+  color: var(--on-primary-container);
+}
+
+.miniBtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.miniBtnActive {
+  background: var(--primary-container);
+  border-color: var(--accent);
+  color: var(--on-primary-container);
+}
+
+.miniBtnActive:hover {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+
+/* Feed Section Header */
+.feedSection {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.feedHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1.5px solid var(--outline);
+  box-shadow: var(--shadow-sm);
+}
+
+.feedTitleGroup {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.feedTitle {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.statusGroup {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.wsBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.24rem 0.6rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  border: 1.5px solid var(--outline);
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.wsDot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.wsDotOpen {
+  background: var(--result-fg);
+  box-shadow: 0 0 0 3px var(--result-bg);
+}
+
+.wsDotWarn {
+  background: var(--upcoming-fg);
+  box-shadow: 0 0 0 3px var(--upcoming-bg);
+}
+
+.wsDotOff {
+  background: var(--live-dot);
+  box-shadow: 0 0 0 3px var(--live-bg);
+}
+
+/* Innings Switcher Segmented Control */
+.inningsSwitcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.2rem;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1.5px solid var(--outline);
+  width: fit-content;
+  max-width: 100%;
+}
+
+.inningsTab {
+  min-height: 32px;
+  padding: 0.22rem 0.68rem;
+  border: 1.5px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.inningsTab:hover {
+  color: var(--text-primary);
+  background: var(--surface);
+}
+
+.inningsTab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.inningsTabActive {
+  background: var(--primary-container);
+  border-color: var(--container-border);
+  color: var(--on-primary-container);
+}
+
+/* Empty / Loading / Error states */
+.emptyBox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  text-align: center;
+  padding: 1.4rem 1rem;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1.5px dashed var(--outline);
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  font-weight: 500;
+}
+
+.errorBox {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--live-bg);
+  border: 1.5px solid var(--live-border);
+  color: var(--live-fg);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+/* Over Accordion Cards (each over is a standalone white card) */
+.overList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.overCard {
+  border: 1.5px solid var(--outline);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.15s ease;
+}
+
+.overCard:hover {
+  border-color: var(--accent);
+}
+
+.overHeaderBtn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  min-height: 46px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: none;
+  border-bottom: 1.5px solid transparent;
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.15s ease;
+}
+
+.overHeaderBtn:hover {
+  background: var(--surface-subtle);
+}
+
+.overHeaderBtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.overHeaderExpanded {
+  background: var(--surface-subtle);
+  border-bottom-color: var(--outline);
+}
+
+.overInfo {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.overLabel {
+  font-size: 0.86rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.overSummary {
+  font-size: 0.74rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  padding: 0.14rem 0.48rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1.5px solid var(--outline);
+  font-variant-numeric: tabular-nums;
+}
+
+.overChipsRow {
+  display: flex;
+  align-items: center;
+  gap: 0.28rem;
+  flex-wrap: wrap;
+}
+
+.overToggleText {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--on-primary-container);
+  margin-left: 0.25rem;
+  white-space: nowrap;
+}
+
+/* Ball Outcome Badges (1.5px solid light-mode semantic chips) */
+.ballBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.1rem;
+  height: 1.8rem;
+  padding: 0 0.35rem;
+  border-radius: var(--radius-sm);
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+  border: 1.5px solid transparent;
+}
+
+.chipBadge {
+  min-width: 1.5rem;
+  height: 1.35rem;
+  padding: 0 0.26rem;
+  border-radius: 6px;
+  font-size: 0.65rem;
+  font-weight: 800;
+}
+
+.badgeWicket {
+  background: var(--live-bg);
+  border-color: var(--live-border);
+  color: var(--live-fg);
+}
+
+.badgeSix {
+  background: var(--six-bg);
+  border-color: var(--six-border);
+  color: var(--six-fg);
+}
+
+.badgeFour {
+  background: var(--result-bg);
+  border-color: var(--result-border);
+  color: var(--result-fg);
+}
+
+.badgeExtra {
+  background: var(--upcoming-bg);
+  border-color: var(--upcoming-border);
+  color: var(--upcoming-fg);
+}
+
+.badgeDot {
+  background: var(--track-bg);
+  border-color: var(--outline);
+  color: var(--text-secondary);
+}
+
+/* Ball Rows */
+.ballList {
+  list-style: none;
+  margin: 0;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--surface);
+}
+
+.ballItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 1.5px solid var(--outline);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.ballItem:hover {
+  background: var(--surface);
+  border-color: var(--accent);
+}
+
+.ballBody {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+}
+
+.ballMeta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.ballOver {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.08rem 0.4rem;
+  border-radius: 6px;
+  background: var(--primary-container);
+  border: 1px solid var(--container-border);
+  color: var(--on-primary-container);
+  font-size: 0.72rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.ballMatchup {
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.ballCommentary {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 420px) {
+  .overHeaderBtn {
+    padding: 9px 11px;
+  }
+
+  .ballList {
+    padding: 8px;
+  }
+
+  .ballItem {
+    padding: 8px 10px;
+    gap: 0.5rem;
+  }
+}

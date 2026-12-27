@@ -1,13 +1,4 @@
-:root {
-  --bg: #0b1220;
-  --surface: #131c2e;
-  --surface-elevated: #1b273e;
-  --border: #273552;
-  --text: #f1f5f9;
-  --muted: #94a3b8;
-  --accent: #22c55e;
-  --live: #ef4444;
-}
+@import "./indigo-ledger-theme.css";
 
 * {
   box-sizing: border-box;
@@ -18,12 +9,112 @@
 html,
 body {
   background: var(--bg);
-  color: var(--text);
-  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
+a {
+  color: inherit;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ============================================================================
+   Team Logo Fallback Text & Unknown Shield (Indigo Ledger)
+   ============================================================================ */
+.team-logo-wrap.sm .team-logo-fallback {
+  font-size: 0.48rem;
+  letter-spacing: 0.01em;
+}
+
+.team-logo-wrap.lg .team-logo-fallback {
+  font-size: 0.85rem;
+}
+
+.team-logo-wrap.is-unknown {
+  background: var(--primary-container);
+  border-color: var(--container-border);
+}
+
+.team-logo-shield {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-subtle);
+  color: var(--on-primary-container);
+}
+
+.team-logo-shield-svg {
+  position: absolute;
+  inset: 8%;
+  width: 84%;
+  height: 84%;
+}
+
+.team-logo-shield-text {
+  position: relative;
+  z-index: 1;
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--on-primary-container);
+}
+
+.team-logo-wrap.sm .team-logo-shield-text {
+  font-size: 0.44rem;
+}
+
+.team-logo-wrap.lg .team-logo-shield-text {
+  font-size: 0.78rem;
+}
+
+/* ============================================================================
+   Pulsing Live Dot
+   ============================================================================ */
+@keyframes kb-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.45);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.08);
+    box-shadow: 0 0 0 5px rgba(220, 38, 38, 0);
+  }
+}
+
+.live-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--live-dot);
+  flex-shrink: 0;
+  animation: kb-pulse 1.6s ease-in-out infinite;
+}
+
+/* ============================================================================
+   Shell Layout (Mobile 480px -> Tablet 768px -> Desktop 1120px)
+   ============================================================================ */
 .app-shell {
   max-width: 480px;
   min-height: 100dvh;
@@ -36,138 +127,253 @@ body {
 @media (min-width: 768px) {
   .app-shell {
     max-width: 768px;
-    border-left: 1px solid var(--border);
-    border-right: 1px solid var(--border);
   }
 }
 
+@media (min-width: 900px) {
+  .app-shell {
+    max-width: 1120px;
+  }
+}
+
+/* ============================================================================
+   White Sticky Branded Top Bar
+   ============================================================================ */
 .top-bar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0.75rem 1rem;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.7rem 1rem;
   background: var(--surface);
-  border-bottom: 1px solid var(--border);
+  border-bottom: var(--border-w) solid var(--outline);
+  box-shadow: var(--shadow-sm);
+}
+
+@media (min-width: 900px) {
+  .top-bar {
+    padding: 0.8rem 1.5rem;
+    border-left: var(--border-w) solid var(--outline);
+    border-right: var(--border-w) solid var(--outline);
+  }
 }
 
 .brand {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  font-weight: 700;
-  font-size: 1.05rem;
+  gap: 0.55rem;
+  text-decoration: none;
+}
+
+.brand-logo {
+  display: block;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--radius-sm);
+  flex-shrink: 0;
+}
+
+.brand-wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.28rem;
+  line-height: 1;
+}
+
+.brand-name {
+  color: var(--text-primary);
+  font-size: 1.06rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.brand-accent {
+  color: var(--primary);
+  font-size: 1.06rem;
+  font-weight: 800;
   letter-spacing: -0.01em;
 }
 
+.top-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* ============================================================================
+   Auth Bar (Indigo Ledger)
+   ============================================================================ */
+.auth-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.auth-user-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.26rem 0.65rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  border: var(--border-w) solid var(--outline);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  max-width: 240px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.auth-user-link {
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.auth-user-link:hover {
+  background: var(--primary-container);
+  border-color: var(--accent);
+  color: var(--on-primary-container);
+}
+
+.auth-user-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.auth-user-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  flex-shrink: 0;
+}
+
+.auth-role-tag {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--on-primary-container);
+}
+
+/* ============================================================================
+   Semantic Status Chips (1.5px solid crisp light-mode borders)
+   ============================================================================ */
 .live-pill {
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  padding: 0.15rem 0.5rem;
-  border-radius: 999px;
-  background: rgba(239, 68, 68, 0.16);
-  color: #fca5a5;
-  border: 1px solid rgba(239, 68, 68, 0.35);
-}
-
-.main-content {
-  flex: 1;
-  padding: 1rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.875rem;
-}
-
-.card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 0.75rem;
-  padding: 1rem;
-}
-
-.score-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.score-value {
-  font-size: 1.75rem;
+  gap: 0.36rem;
+  font-size: 0.7rem;
   font-weight: 800;
-  font-variant-numeric: tabular-nums;
-}
-
-.muted {
-  color: var(--muted);
-  font-size: 0.875rem;
-}
-
-.tab-nav {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 0.35rem;
-  padding: 0.5rem;
-  background: var(--surface);
-  border-top: 1px solid var(--border);
-  position: sticky;
-  bottom: 0;
-}
-
-.tab-btn {
-  background: transparent;
-  color: var(--muted);
-  border: 1px solid transparent;
-  border-radius: 0.5rem;
-  padding: 0.55rem 0.25rem;
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.tab-btn[aria-selected="true"] {
-  background: var(--surface-elevated);
-  color: var(--text);
-  border-color: var(--border);
-}
-
-.tab-btn:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0.22rem 0.6rem;
+  border-radius: var(--radius-pill);
+  background: var(--live-bg);
+  color: var(--live-fg);
+  border: var(--border-w) solid var(--live-border);
+  white-space: nowrap;
 }
 
 .status-pill {
   display: inline-flex;
   align-items: center;
-  font-size: 0.72rem;
+  gap: 0.32rem;
+  font-size: 0.7rem;
   font-weight: 700;
+  letter-spacing: 0.03em;
   text-transform: uppercase;
-  padding: 0.15rem 0.5rem;
-  border-radius: 999px;
-  background: var(--surface-elevated);
-  color: var(--muted);
-  border: 1px solid var(--border);
+  padding: 0.22rem 0.58rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  border: var(--border-w) solid var(--outline);
+  white-space: nowrap;
 }
 
+.badge-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.32rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.22rem 0.6rem;
+  border-radius: var(--radius-pill);
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border: var(--border-w) solid var(--container-border);
+  white-space: nowrap;
+}
+
+/* ============================================================================
+   Live Now Banner (Crisp White Surface Card Strip)
+   ============================================================================ */
 .live-now-banner {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.65rem;
+  gap: 0.75rem;
   flex-wrap: wrap;
-  padding: 0.55rem 0.85rem;
-  background: linear-gradient(90deg, rgba(239, 68, 68, 0.12), rgba(17, 24, 39, 0.95));
-  border-bottom: 1px solid var(--border);
+  padding: 0.6rem 1rem;
+  background: var(--surface);
+  border: none;
+  border-bottom: var(--border-w) solid var(--outline);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+button.live-now-banner {
+  cursor: pointer;
+}
+
+button.live-now-banner:hover {
+  background: var(--surface-subtle);
+  border-bottom-color: var(--accent);
+}
+
+@media (min-width: 900px) {
+  .live-now-banner {
+    padding: 0.68rem 1.5rem;
+    border-left: var(--border-w) solid var(--outline);
+    border-right: var(--border-w) solid var(--outline);
+  }
 }
 
 .live-now-left {
   display: flex;
   align-items: center;
-  gap: 0.55rem;
+  gap: 0.6rem;
   min-width: 0;
+  flex: 1 1 220px;
+}
+
+.live-now-teams {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  flex-shrink: 0;
+}
+
+.live-now-vs {
+  font-size: 0.62rem;
+  font-weight: 800;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .live-now-meta {
@@ -177,8 +383,9 @@ body {
 }
 
 .live-now-title {
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   font-weight: 700;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -186,18 +393,677 @@ body {
 
 .live-now-sub {
   font-size: 0.72rem;
-  color: var(--muted);
+  color: var(--text-secondary);
 }
 
 .live-now-score {
-  font-size: 0.82rem;
+  font-size: 0.86rem;
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
+.live-now-score strong {
+  color: var(--text-primary);
+  font-weight: 800;
+}
+
+.live-now-score .muted {
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+
+/* ============================================================================
+   Main Content & Standalone White Cards
+   ============================================================================ */
+.main-content {
+  flex: 1;
+  padding: 12px 12px 108px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+@media (min-width: 900px) {
+  .main-content {
+    order: 4;
+    padding: 14px 0 2rem;
+    gap: 14px;
+  }
+}
+
+.card {
+  background: var(--surface);
+  border: var(--border-w) solid var(--outline);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+@media (min-width: 900px) {
+  .card {
+    padding: 16px 18px;
+  }
+}
+
+/* ============================================================================
+   Featured Deep Indigo Hero Scoreboard Card
+   ============================================================================ */
+.hero-card {
+  background: var(--hero-bg);
+  color: var(--on-primary);
+  border: var(--border-w) solid var(--primary);
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
+  box-shadow: var(--hero-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+@media (min-width: 900px) {
+  .hero-card {
+    padding: 22px 26px;
+  }
+}
+
+.hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.hero-matchup {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+}
+
+.hero-crests {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.hero-vs {
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: rgba(255, 255, 255, 0.8);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.hero-match-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.hero-title {
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--on-primary);
+  letter-spacing: -0.01em;
+}
+
+@media (min-width: 900px) {
+  .hero-title {
+    font-size: 1.15rem;
+  }
+}
+
+.hero-subtitle {
+  font-size: 0.76rem;
+  color: rgba(255, 255, 255, 0.84);
+}
+
+.hero-status-pill {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--on-primary);
+  border: var(--border-w) solid rgba(255, 255, 255, 0.34);
+}
+
+.score-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+}
+
+.score-value {
+  font-size: 2rem;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--on-primary);
+}
+
+@media (min-width: 900px) {
+  .score-value {
+    font-size: 2.65rem;
+  }
+}
+
+.score-pills {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.score-meta-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.28rem 0.65rem;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.14);
+  border: var(--border-w) solid rgba(255, 255, 255, 0.26);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--on-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.score-meta-pill-label {
+  color: rgba(255, 255, 255, 0.82);
+  font-weight: 600;
+  text-transform: uppercase;
+  font-size: 0.66rem;
+  letter-spacing: 0.05em;
+}
+
+.score-meta-pill-accent {
+  background: rgba(96, 165, 250, 0.28);
+  border-color: rgba(147, 197, 253, 0.68);
+}
+
+.hero-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.hero-progress-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.9);
+  font-variant-numeric: tabular-nums;
+}
+
+.hero-progress-track {
+  width: 100%;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--hero-track);
+  overflow: hidden;
+}
+
+.hero-progress-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--hero-progress);
+  transition: width 260ms ease;
+}
+
+/* Integrated Match Won / Result Hero Hierarchy */
+.hero-card-result {
+  background: linear-gradient(135deg, #1E3A8A 0%, #172554 100%);
+  gap: 14px;
+}
+
+.hero-kicker {
+  margin: 0 0 2px;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--hero-progress);
+}
+
+.hero-result-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.22rem 0.65rem;
+  border-radius: var(--radius-pill);
+  background: var(--result-bg);
+  color: var(--result-fg);
+  border: var(--border-w) solid var(--result-border);
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
   white-space: nowrap;
 }
 
+.hero-winner-stage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1.5px solid rgba(147, 197, 253, 0.35);
+}
+
+.hero-winner-hierarchy {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.hero-winner-crest-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.hero-winner-tag {
+  padding: 0.1rem 0.48rem;
+  border-radius: var(--radius-pill);
+  background: var(--upcoming-bg);
+  color: var(--upcoming-fg);
+  border: 1.5px solid var(--upcoming-border);
+  font-size: 0.62rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.hero-winner-logo {
+  width: 82px !important;
+  height: 82px !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  border: none !important;
+  filter: drop-shadow(0 0 14px rgba(96, 165, 250, 0.6)) drop-shadow(0 6px 12px rgba(2, 6, 23, 0.45));
+}
+
+.hero-winner-code {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--on-primary);
+  letter-spacing: 0.04em;
+}
+
+.hero-winner-copy {
+  flex: 1;
+  min-width: 160px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hero-winner-headline {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--on-primary);
+  letter-spacing: -0.02em;
+}
+
+.hero-winner-summary {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--primary-container);
+}
+
+.hero-loser-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  opacity: 0.78;
+  flex-shrink: 0;
+}
+
+.hero-loser-logo {
+  width: 30px !important;
+  height: 30px !important;
+}
+
+.hero-loser-code {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--primary-container);
+}
+
+.hero-innings-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.hero-upnext-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--text-primary);
+  border: var(--border-w) solid var(--container-border);
+}
+
+.hero-upnext-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.hero-upnext-tag {
+  padding: 0.14rem 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border: var(--border-w) solid var(--container-border);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+
+.hero-upnext-teams {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.hero-upnext-names {
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.hero-upnext-meta {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.hero-upnext-queued-pill {
+  padding: 0.22rem 0.6rem;
+  border-radius: var(--radius-pill);
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border: var(--border-w) solid var(--container-border);
+  font-size: 0.72rem;
+  font-weight: 800;
+}
+
+.hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hero-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 0.4rem 0.9rem;
+  border-radius: var(--radius-pill);
+  border: var(--border-w) solid rgba(147, 197, 253, 0.65);
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--on-primary);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.hero-action-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: var(--on-primary);
+}
+
+.hero-action-btn-primary {
+  background: var(--surface);
+  color: var(--primary);
+  border-color: var(--surface);
+}
+
+.hero-action-btn-primary:hover {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border-color: var(--container-border);
+}
+
+.muted {
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+}
+
+/* ============================================================================
+   Clean 4-Tab Pill Dock (Mobile Fixed Bottom / Desktop Segmented Bar)
+   ============================================================================ */
+.tab-nav {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: max(12px, env(safe-area-inset-bottom));
+  width: min(calc(100% - 20px), 460px);
+  height: 58px;
+  z-index: 45;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.35rem;
+  background: var(--surface);
+  border: var(--border-w) solid var(--outline);
+  border-radius: var(--radius-dock);
+  box-shadow: var(--shadow-dock);
+}
+
+.tab-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  min-width: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  border: var(--border-w) solid transparent;
+  border-radius: var(--radius-pill);
+  padding: 0.35rem 0.45rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.tab-btn:hover {
+  color: var(--text-primary);
+  background: var(--surface-subtle);
+}
+
+.tab-btn[aria-selected="true"] {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border-color: var(--container-border);
+}
+
+@media (min-width: 900px) {
+  .tab-nav {
+    order: 3;
+    position: static;
+    transform: none;
+    width: 100%;
+    height: auto;
+    margin-top: 14px;
+    padding: 6px;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    border-radius: var(--radius-dock);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .tab-btn {
+    min-height: 42px;
+    font-size: 0.88rem;
+    padding: 0.45rem 0.9rem;
+  }
+}
+
+/* ============================================================================
+   Reusable Utility Classes (Indigo Ledger)
+   ============================================================================ */
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 40px;
+  padding: 0.5rem 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--primary);
+  color: var(--on-primary);
+  border: var(--border-w) solid var(--primary);
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 40px;
+  padding: 0.5rem 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-primary);
+  border: var(--border-w) solid var(--outline);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--surface-subtle);
+  border-color: var(--accent);
+}
+
+.btn-secondary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 40px;
+  padding: 0.5rem 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--live-bg);
+  color: var(--live-fg);
+  border: var(--border-w) solid var(--live-border);
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.btn-danger:hover:not(:disabled) {
+  border-color: var(--live-dot);
+}
+
+.btn-danger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.55rem 0.85rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: var(--border-w) solid var(--outline);
+  color: var(--text-primary);
+  font-size: 0.9rem;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.input::placeholder {
+  color: var(--text-secondary);
+}
+
+.input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 0.45rem;
+  padding: 2rem 1.25rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  border: var(--border-w) dashed var(--outline);
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+}
+
+/* ============================================================================
+   Buttons & Shared Panel Classes (Preserved Contracts in Indigo Ledger)
+   ============================================================================ */
 .queue-card {
-  background: var(--surface-elevated);
-  padding: 0.75rem;
+  background: var(--surface);
+  border: var(--border-w) solid var(--outline);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
 }
 
 .queue-header {
@@ -206,62 +1072,73 @@ body {
   justify-content: space-between;
   gap: 0.5rem;
   flex-wrap: wrap;
-  margin-bottom: 0.65rem;
+  margin-bottom: 0.7rem;
 }
 
 .queue-title {
-  font-size: 0.92rem;
-  font-weight: 700;
+  font-size: 0.95rem;
+  font-weight: 800;
+  color: var(--text-primary);
 }
 
 .pill-btn {
   background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 0.35rem 0.75rem;
-  font-size: 0.75rem;
-  font-weight: 600;
+  color: var(--text-primary);
+  border: var(--border-w) solid var(--outline);
+  border-radius: var(--radius-pill);
+  padding: 0.36rem 0.8rem;
+  font-size: 0.76rem;
+  font-weight: 700;
   cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.pill-btn:hover {
+  background: var(--surface-subtle);
+  border-color: var(--accent);
 }
 
 .pill-btn-active {
-  background: rgba(34, 197, 94, 0.18);
-  color: #86efac;
-  border-color: rgba(34, 197, 94, 0.5);
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border-color: var(--container-border);
 }
 
-.pill-btn:focus-visible,
-.mini-btn:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+.pill-btn-active:hover {
+  border-color: var(--accent);
 }
 
 .fixture-strip {
   display: flex;
-  gap: 0.5rem;
+  gap: 10px;
   overflow-x: auto;
   padding-bottom: 0.25rem;
 }
 
 .fixture-chip {
-  min-width: 138px;
+  min-width: 146px;
   flex-shrink: 0;
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 0.6rem;
-  padding: 0.5rem;
+  border: var(--border-w) solid var(--outline);
+  border-radius: var(--radius-md);
+  padding: 0.55rem;
   display: flex;
   flex-direction: column;
-  gap: 0.3rem;
+  gap: 0.35rem;
+}
+
+.fixture-chip:hover {
+  border-color: var(--accent);
 }
 
 .fixture-chip-queued {
-  border-color: rgba(34, 197, 94, 0.55);
+  border-color: var(--container-border);
+  background: var(--primary-container);
 }
 
 .fixture-chip-watched {
-  box-shadow: 0 0 0 1px rgba(34, 197, 94, 0.8);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 .fixture-chip-top {
@@ -274,47 +1151,47 @@ body {
 }
 
 .fixture-round {
-  color: var(--text);
+  color: var(--text-primary);
 }
 
 .fixture-status {
-  color: var(--muted);
+  color: var(--text-secondary);
 }
 
 .fixture-status-live {
-  color: #fca5a5;
+  color: var(--live-fg);
 }
 
 .fixture-status-upcoming {
-  color: #93c5fd;
+  color: var(--upcoming-fg);
 }
 
 .upcoming-section {
-  margin-top: 0.75rem;
-  padding-top: 0.65rem;
-  border-top: 1px solid var(--border);
+  margin-top: 0.85rem;
+  padding-top: 0.7rem;
+  border-top: var(--border-w) solid var(--outline);
 }
 
 .upcoming-heading {
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   font-weight: 700;
-  color: var(--muted);
-  margin-bottom: 0.45rem;
+  color: var(--text-secondary);
+  margin-bottom: 0.5rem;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
 }
 
 .upcoming-list {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
+  gap: 10px;
 }
 
 .upcoming-season-card {
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 0.6rem;
-  padding: 0.5rem;
+  border: var(--border-w) solid var(--outline);
+  border-radius: var(--radius-md);
+  padding: 0.55rem;
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
@@ -325,7 +1202,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 0.45rem;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 700;
 }
 
@@ -335,25 +1212,33 @@ body {
   gap: 0.35rem;
 }
 
+@media (min-width: 900px) {
+  .upcoming-qf-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 .upcoming-qf-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.3rem;
-  padding: 0.3rem 0.4rem;
-  background: var(--surface-elevated);
-  border: 1px solid var(--border);
-  border-radius: 0.45rem;
+  gap: 0.35rem;
+  padding: 0.35rem 0.45rem;
+  background: var(--surface-subtle);
+  border: var(--border-w) solid var(--outline);
+  border-radius: var(--radius-sm);
   min-width: 0;
 }
 
 .upcoming-qf-row-queued {
-  border-color: rgba(34, 197, 94, 0.55);
+  border-color: var(--container-border);
+  background: var(--primary-container);
 }
 
 .upcoming-qf-label {
   font-size: 0.68rem;
   font-weight: 600;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -366,8 +1251,9 @@ body {
 }
 
 .fixture-teams {
-  font-size: 0.78rem;
-  font-weight: 600;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-primary);
 }
 
 .fixture-actions {
@@ -377,43 +1263,67 @@ body {
 }
 
 .mini-btn {
-  background: var(--surface-elevated);
-  color: var(--muted);
-  border: 1px solid var(--border);
-  border-radius: 0.4rem;
-  padding: 0.2rem 0.45rem;
-  font-size: 0.68rem;
-  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+  color: var(--text-primary);
+  border: var(--border-w) solid var(--outline);
+  border-radius: var(--radius-sm);
+  padding: 0.28rem 0.58rem;
+  font-size: 0.72rem;
+  font-weight: 700;
   cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
-.mini-btn-active {
-  color: #86efac;
-  border-color: rgba(34, 197, 94, 0.5);
-  background: rgba(34, 197, 94, 0.14);
-}
-
-.mini-btn-accent {
-  color: #052e16;
-  background: var(--accent);
+.mini-btn:hover {
+  background: var(--surface-subtle);
   border-color: var(--accent);
 }
 
+.mini-btn-active {
+  color: var(--on-primary-container);
+  border-color: var(--container-border);
+  background: var(--primary-container);
+}
+
+.mini-btn-active:hover {
+  border-color: var(--accent);
+}
+
+.mini-btn-accent {
+  color: var(--on-primary);
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.mini-btn-accent:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--on-primary);
+}
+
 .state-card {
-  background: var(--surface-elevated);
-  padding: 0.85rem;
+  background: var(--surface);
+  border: var(--border-w) solid var(--outline);
+  border-radius: var(--radius-md);
+  padding: 0.9rem;
 }
 
 .state-title {
-  font-size: 0.95rem;
-  font-weight: 700;
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--text-primary);
   margin-bottom: 0.3rem;
 }
 
 .final-summary {
   display: flex;
   flex-direction: column;
-  gap: 0.2rem;
+  gap: 0.25rem;
 }
 
 .innings-grid {
@@ -423,8 +1333,9 @@ body {
 }
 
 .accent-text {
-  color: #86efac;
+  color: var(--on-primary-container);
   font-size: 0.86rem;
+  font-weight: 700;
 }
 
 .state-actions {
@@ -432,12 +1343,14 @@ body {
   gap: 0.45rem;
   flex-wrap: wrap;
   align-items: center;
-  margin-top: 0.6rem;
+  margin-top: 0.65rem;
 }
 
 .replay-bar {
-  background: var(--surface-elevated);
-  padding: 0.65rem 0.75rem;
+  background: var(--surface);
+  border: var(--border-w) solid var(--container-border);
+  border-radius: var(--radius-md);
+  padding: 0.7rem 0.85rem;
 }
 
 .replay-row {
@@ -452,7 +1365,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 0.5rem;
+  gap: 0.5rem;
+  margin-bottom: 0.6rem;
 }
 
 .ball-list {
@@ -464,52 +1378,57 @@ body {
 
 .ball-item {
   display: flex;
-  gap: 0.65rem;
+  gap: 0.7rem;
   align-items: flex-start;
-  padding: 0.55rem 0.65rem;
-  background: var(--surface-elevated);
-  border: 1px solid var(--border);
-  border-radius: 0.6rem;
+  padding: 0.6rem 0.75rem;
+  background: var(--surface);
+  border: var(--border-w) solid var(--outline);
+  border-radius: var(--radius-md);
+}
+
+.ball-item:hover {
+  border-color: var(--accent);
 }
 
 .ball-badge {
-  min-width: 2.2rem;
+  min-width: 2.3rem;
   text-align: center;
   font-size: 0.75rem;
   font-weight: 800;
-  padding: 0.22rem 0.35rem;
-  border-radius: 0.45rem;
+  padding: 0.22rem 0.36rem;
+  border-radius: var(--radius-sm);
   font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
 }
 
 .badge-wicket {
-  background: rgba(239, 68, 68, 0.2);
-  color: #fca5a5;
-  border: 1px solid rgba(239, 68, 68, 0.5);
+  background: var(--live-bg);
+  color: var(--live-fg);
+  border: var(--border-w) solid var(--live-border);
 }
 
 .badge-six {
-  background: rgba(168, 85, 247, 0.2);
-  color: #d8b4fe;
-  border: 1px solid rgba(168, 85, 247, 0.5);
+  background: var(--six-bg);
+  color: var(--six-fg);
+  border: var(--border-w) solid var(--six-border);
 }
 
 .badge-four {
-  background: rgba(34, 197, 94, 0.2);
-  color: #86efac;
-  border: 1px solid rgba(34, 197, 94, 0.5);
+  background: var(--result-bg);
+  color: var(--result-fg);
+  border: var(--border-w) solid var(--result-border);
 }
 
 .badge-extra {
-  background: rgba(234, 179, 8, 0.18);
-  color: #fde047;
-  border: 1px solid rgba(234, 179, 8, 0.45);
+  background: var(--upcoming-bg);
+  color: var(--upcoming-fg);
+  border: var(--border-w) solid var(--upcoming-border);
 }
 
 .badge-dot {
-  background: var(--surface);
-  color: var(--text);
-  border: 1px solid var(--border);
+  background: var(--track-bg);
+  color: var(--text-secondary);
+  border: var(--border-w) solid var(--outline);
 }
 
 .ball-body {
@@ -526,12 +1445,12 @@ body {
 
 .ball-over {
   font-size: 0.78rem;
-  font-weight: 700;
+  font-weight: 800;
+  color: var(--on-primary-container);
   font-variant-numeric: tabular-nums;
 }
 
 .ball-commentary {
-  font-size: 0.85rem;
-  color: var(--text);
+  font-size: 0.86rem;
+  color: var(--text-primary);
 }
-

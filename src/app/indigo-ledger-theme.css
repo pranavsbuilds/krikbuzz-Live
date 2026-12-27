@@ -1,0 +1,136 @@
+/* Krikbuzz Live — Indigo Ledger Design System (DESIGN.md) */
+:root,
+.theme-indigo {
+  /* Core Indigo Ledger Tokens */
+  --primary: #1E3A8A;
+  --on-primary: #FFFFFF;
+  --primary-container: #DBEAFE;
+  --on-primary-container: #1E40AF;
+  --container-border: #93C5FD;
+  --hero-progress: #60A5FA;
+  --cat-bar: #2563EB;
+  --accent: #2563EB;
+  --accent-hover: #1D4ED8;
+  --bg: #EDF1F8;
+  --surface: #FFFFFF;
+  --surface-subtle: #F8FAFC;
+  --track-bg: #E2E8F0;
+  --outline: #B6C4D9;
+  --text-primary: #0F172A;
+  --text-secondary: #334155;
+  --fab-bg: #DBEAFE;
+  --fab-fg: #1E40AF;
+  --fab-border: #93C5FD;
+  --action-bg: #DBEAFE;
+  --action-fg: #1E40AF;
+  --action-border: #2563EB;
+
+  /* Semantic Status Chips (1.5px solid crisp light-mode borders) */
+  --live-bg: #FEE2E2;
+  --live-fg: #991B1B;
+  --live-border: #FCA5A5;
+  --live-dot: #DC2626;
+
+  --result-bg: #DCFCE7;
+  --result-fg: #166534;
+  --result-border: #86EFAC;
+
+  --upcoming-bg: #FEF3C7;
+  --upcoming-fg: #92400E;
+  --upcoming-border: #FCD34D;
+
+  --six-bg: #F3E8FF;
+  --six-fg: #6B21A8;
+  --six-border: #D8B4FE;
+
+  /* Hero & Elevation Tokens */
+  --hero-bg: #1E3A8A;
+  --hero-track: rgba(255, 255, 255, 0.26);
+  --hero-shadow: 0 10px 24px -6px rgba(15, 23, 42, 0.24);
+  --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 8px 20px -4px rgba(15, 23, 42, 0.12);
+  --shadow-dock: 0 8px 24px rgba(15, 23, 42, 0.12);
+  --shadow-fab: 0 0 0 4px #EDF1F8, 0 8px 18px rgba(15, 23, 42, 0.16);
+
+  /* Radii & Border */
+  --border-w: 1.5px;
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-dock: 26px;
+  --radius-pill: 999px;
+
+  /* Typography */
+  --font-sans: "Inter", "Roboto", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  /* IPL 2027 Team Brand Colors (kept for team crests) */
+  --team-csk: #F9CD05;
+  --team-csk-ink: #1e1b02;
+  --team-mi: #004BA0;
+  --team-mi-ink: #ffffff;
+  --team-rcb: #EC1C24;
+  --team-rcb-ink: #ffffff;
+  --team-kkr: #3A225D;
+  --team-kkr-ink: #fde68a;
+  --team-srh: #FF822A;
+  --team-srh-ink: #1a0c02;
+  --team-rr: #EA1A85;
+  --team-rr-ink: #ffffff;
+  --team-dc: #0078BC;
+  --team-dc-ink: #ffffff;
+  --team-pbks: #ED1B24;
+  --team-pbks-ink: #ffffff;
+}
+
+/* Official Backgroundless Team Logo Wrapper */
+.team-logo-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  background: transparent;
+  border: none;
+  overflow: visible;
+  flex-shrink: 0;
+}
+.team-logo-wrap.sm {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+.team-logo-wrap.lg {
+  width: 60px;
+  height: 60px;
+  border-radius: 14px;
+}
+.team-logo-wrap.is-fallback {
+  background: #FFFFFF;
+  border: 1.5px solid var(--team-color, var(--outline));
+  overflow: hidden;
+}
+.team-logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+  filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.22));
+}
+.team-logo-fallback {
+  display: none;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+}
+.team-logo-wrap.is-fallback .team-logo-img {
+  display: none;
+}
+.team-logo-wrap.is-fallback .team-logo-fallback {
+  display: flex;
+}

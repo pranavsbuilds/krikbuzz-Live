@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import styles from "./ModerationAdminCard.module.css";
 
 interface OffenderRow {
   userId: string;
@@ -58,6 +59,7 @@ export function ModerationAdminCard({
     totalEvents: 0,
   });
   const [loading, setLoading] = useState(true);
+  const [endpointUnavailable, setEndpointUnavailable] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -69,13 +71,23 @@ export function ModerationAdminCard({
   const [blockReason, setBlockReason] = useState("");
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const offendersReqGenRef = useRef(0);
+  const logsReqGenRef = useRef(0);
 
   const loadOffenders = useCallback(async () => {
+    const reqGen = ++offendersReqGenRef.current;
     setError(null);
+    setEndpointUnavailable(false);
     try {
       const res = await fetch("/api/admin/moderation/offenders?minStrikes=1", {
         headers: { Authorization: `Bearer ${token}` },
       });
+      if (reqGen !== offendersReqGenRef.current) return;
+      if (res.status === 404 || res.status === 501) {
+        setEndpointUnavailable(true);
+        setOffenders([]);
+        return;
+      }
       if (!res.ok) {
         throw new Error(`Could not load moderation queue (${res.status})`);
       }
@@ -83,12 +95,16 @@ export function ModerationAdminCard({
         offenders?: OffenderRow[];
         summary?: OffenderSummary;
       };
+      if (reqGen !== offendersReqGenRef.current) return;
       setOffenders(data.offenders ?? []);
       if (data.summary) setSummary(data.summary);
     } catch (err) {
+      if (reqGen !== offendersReqGenRef.current) return;
       setError(err instanceof Error ? err.message : "Could not load moderation queue.");
     } finally {
-      setLoading(false);
+      if (reqGen === offendersReqGenRef.current) {
+        setLoading(false);
+      }
     }
   }, [token]);
 
@@ -98,9 +114,12 @@ export function ModerationAdminCard({
 
   const toggleLogs = async (userId: string) => {
     if (expandedUserId === userId) {
+      logsReqGenRef.current += 1;
       setExpandedUserId(null);
+      setLoadingEvents(false);
       return;
     }
+    const reqGen = ++logsReqGenRef.current;
     setExpandedUserId(userId);
     setLoadingEvents(true);
     setUserEvents([]);
@@ -109,13 +128,22 @@ export function ModerationAdminCard({
         `/api/admin/moderation/events?userId=${encodeURIComponent(userId)}&limit=20`,
         { headers: { Authorization: `Bearer ${token}` } },
       );
+      if (reqGen !== logsReqGenRef.current) return;
+      if (res.status === 404 || res.status === 501) {
+        setNotice("Moderation event logs endpoint is not deployed on this environment yet.");
+        return;
+      }
       if (!res.ok) throw new Error("Failed to load logs");
       const data = (await res.json()) as { events?: ModerationEventRow[] };
+      if (reqGen !== logsReqGenRef.current) return;
       setUserEvents(data.events ?? []);
     } catch {
+      if (reqGen !== logsReqGenRef.current) return;
       setNotice("Could not load user moderation logs.");
     } finally {
-      setLoadingEvents(false);
+      if (reqGen === logsReqGenRef.current) {
+        setLoadingEvents(false);
+      }
     }
   };
 
@@ -136,6 +164,10 @@ export function ModerationAdminCard({
           }),
         },
       );
+      if (res.status === 404 || res.status === 501) {
+        setNotice("Moderation block action will activate once the moderation backend is deployed.");
+        return;
+      }
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
         setNotice(body.error || "Failed to block account.");
@@ -144,6 +176,9 @@ export function ModerationAdminCard({
       setConfirmBlockId(null);
       setBlockReason("");
       setNotice("Account blocked immediately.");
+      await loadOffenders();
+    } catch {
+      setNotice("Network error while blocking account. Refreshing queue to verify status.");
       await loadOffenders();
     } finally {
       setBusyId(null);
@@ -161,12 +196,19 @@ export function ModerationAdminCard({
           headers: { Authorization: `Bearer ${token}` },
         },
       );
+      if (res.status === 404 || res.status === 501) {
+        setNotice("Moderation unblock action will activate once the moderation backend is deployed.");
+        return;
+      }
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
         setNotice(body.error || "Failed to unblock account.");
         return;
       }
       setNotice("Account unblocked.");
+      await loadOffenders();
+    } catch {
+      setNotice("Network error while unblocking account. Refreshing queue to verify status.");
       await loadOffenders();
     } finally {
       setBusyId(null);
@@ -188,6 +230,10 @@ export function ModerationAdminCard({
           body: JSON.stringify({ confirm: true }),
         },
       );
+      if (res.status === 404 || res.status === 501) {
+        setNotice("Account deletion endpoint will activate once the moderation backend is deployed.");
+        return;
+      }
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
         setNotice(body.error || "Failed to delete fan account.");
@@ -196,6 +242,9 @@ export function ModerationAdminCard({
       setConfirmDeleteId(null);
       if (expandedUserId === userId) setExpandedUserId(null);
       setNotice("Fan account deleted and existing tokens revoked.");
+      await loadOffenders();
+    } catch {
+      setNotice("Network error while deleting fan account. Refreshing queue to verify status.");
       await loadOffenders();
     } finally {
       setBusyId(null);
@@ -209,21 +258,55 @@ export function ModerationAdminCard({
   });
 
   return (
-    <section className="card" aria-label="Abuse and Moderation Queue">
-      <div className="feed-header" style={{ flexWrap: "wrap", gap: "0.4rem" }}>
-        <h2 style={{ fontSize: "1.05rem" }}>Abuse &amp; Moderation</h2>
-        <button type="button" className="mini-btn" onClick={() => void loadOffenders()}>
+    <section className={styles.card} aria-label="Abuse and Moderation Queue">
+      <div className={styles.header}>
+        <div className={styles.titleGroup}>
+          <div className={styles.titleRow}>
+            <h2 className={styles.title}>Abuse &amp; Moderation</h2>
+            <span className={styles.badgeNeutral}>
+              {endpointUnavailable ? "Preview" : "Live Queue"}
+            </span>
+          </div>
+          <p className={styles.subtitle}>
+            Review flagged accounts across Fan Chat and Ask AI, inspect strike logs, and enforce suspensions.
+          </p>
+        </div>
+        <button
+          type="button"
+          className={styles.refreshBtn}
+          disabled={loading}
+          onClick={() => void loadOffenders()}
+        >
           Refresh
         </button>
       </div>
 
-      <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", marginBottom: "0.75rem" }}>
-        <span className="status-pill">Flagged &gt;5: {summary.overThreshold}</span>
-        <span className="status-pill">Blocked: {summary.blockedCount}</span>
-        <span className="status-pill">Total Events: {summary.totalEvents}</span>
+      <div className={styles.kpiGrid}>
+        <div
+          className={`${styles.kpiTile} ${
+            summary.overThreshold > 0 ? styles.kpiTileAlert : ""
+          }`}
+        >
+          <span className={styles.kpiLabel}>Flagged &gt;5</span>
+          <span
+            className={`${styles.kpiValue} ${
+              summary.overThreshold > 0 ? styles.kpiValueAlert : ""
+            }`}
+          >
+            {summary.overThreshold}
+          </span>
+        </div>
+        <div className={styles.kpiTile}>
+          <span className={styles.kpiLabel}>Blocked</span>
+          <span className={styles.kpiValue}>{summary.blockedCount}</span>
+        </div>
+        <div className={styles.kpiTile}>
+          <span className={styles.kpiLabel}>Total Events</span>
+          <span className={styles.kpiValue}>{summary.totalEvents}</span>
+        </div>
       </div>
 
-      <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", marginBottom: "0.85rem" }}>
+      <div className={styles.filterBar} role="tablist" aria-label="Moderation queue filters">
         {(
           [
             ["repeat", "Repeat Offenders (>5)"],
@@ -234,7 +317,11 @@ export function ModerationAdminCard({
           <button
             key={id}
             type="button"
-            className={filter === id ? "pill-btn pill-btn-active" : "pill-btn"}
+            role="tab"
+            aria-selected={filter === id}
+            className={`${styles.filterBtn} ${
+              filter === id ? styles.filterBtnActive : ""
+            }`}
             onClick={() => setFilter(id)}
           >
             {label}
@@ -243,25 +330,30 @@ export function ModerationAdminCard({
       </div>
 
       {notice && (
-        <p role="status" className="muted" style={{ marginBottom: "0.65rem", fontSize: "0.84rem" }}>
+        <div role="status" className={styles.noticeBanner}>
           {notice}
-        </p>
+        </div>
       )}
 
-      {error ? (
-        <div role="alert" style={{ color: "#fca5a5", fontSize: "0.85rem" }}>
+      {endpointUnavailable ? (
+        <div role="status" className={styles.infoBanner}>
+          <div>
+            <span className={styles.infoBannerTitle}>
+              Moderation backend not connected on this branch
+            </span>
+            The offender queue, event logs, and block/unblock actions will activate automatically once the moderation API endpoints are merged and deployed.
+          </div>
+        </div>
+      ) : error ? (
+        <div role="alert" className={styles.errorBanner}>
           {error}
         </div>
       ) : loading ? (
-        <p className="muted" style={{ fontSize: "0.85rem" }}>
-          Loading moderation events…
-        </p>
+        <div className={styles.emptyState}>Loading moderation events…</div>
       ) : filtered.length === 0 ? (
-        <p className="muted" style={{ fontSize: "0.85rem" }}>
-          No accounts match this filter.
-        </p>
+        <div className={styles.emptyState}>No accounts match this filter.</div>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: "0.65rem" }}>
+        <div className={styles.offenderList}>
           {filtered.map((off) => {
             const canModerate =
               off.userId !== currentUserId &&
@@ -273,68 +365,57 @@ export function ModerationAdminCard({
             return (
               <div
                 key={off.userId}
-                style={{
-                  padding: "0.7rem",
-                  borderRadius: "0.6rem",
-                  background: "var(--surface-elevated)",
-                  border: off.flaggedForAction
-                    ? "1px solid rgba(248, 113, 113, 0.5)"
-                    : "1px solid var(--border)",
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "0.5rem",
-                }}
+                className={`${styles.offenderCard} ${
+                  off.flaggedForAction ? styles.offenderCardFlagged : ""
+                }`}
               >
-                <div
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "flex-start",
-                    gap: "0.5rem",
-                    flexWrap: "wrap",
-                  }}
-                >
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: "0.92rem" }}>
-                      {off.userName || "Unknown user"}{" "}
+                <div className={styles.offenderTop}>
+                  <div className={styles.identity}>
+                    <div className={styles.nameRow}>
+                      <span className={styles.userName}>
+                        {off.userName || "Unknown user"}
+                      </span>
+                      {off.role && (
+                        <span className={styles.roleBadge}>
+                          {off.isRootAdmin ? "Root" : off.role}
+                        </span>
+                      )}
                       {off.isBlocked && (
-                        <span style={{ color: "#fca5a5", fontSize: "0.75rem" }}>· Blocked</span>
+                        <span className={styles.statusBlocked}>Blocked</span>
                       )}
                     </div>
-                    <div className="muted" style={{ fontSize: "0.78rem" }}>
+                    <div className={styles.userEmail}>
                       {off.email || off.userId}
                     </div>
                   </div>
-                  <div style={{ display: "flex", gap: "0.3rem", flexWrap: "wrap" }}>
-                    <span className="status-pill" style={{ fontSize: "0.72rem" }}>
+                  <div className={styles.strikeGroup}>
+                    <span className={styles.strikePill}>
                       Chat: {off.fanChatStrikes}
                     </span>
-                    <span className="status-pill" style={{ fontSize: "0.72rem" }}>
+                    <span className={styles.strikePill}>
                       Ask AI: {off.askAiStrikes}
                     </span>
                     <span
-                      className="status-pill"
-                      style={{
-                        fontSize: "0.72rem",
-                        color: off.flaggedForAction ? "#fca5a5" : undefined,
-                        borderColor: off.flaggedForAction
-                          ? "rgba(248, 113, 113, 0.6)"
-                          : undefined,
-                      }}
+                      className={`${styles.strikePill} ${
+                        off.flaggedForAction ? styles.strikePillAlert : ""
+                      }`}
                     >
                       Total: {off.totalStrikes}
                     </span>
                   </div>
                 </div>
 
-                <div className="muted" style={{ fontSize: "0.78rem" }}>
-                  Last ({off.lastSurface === "ask_ai" ? "Ask AI" : "Fan Chat"}): {off.lastReason}
+                <div className={styles.lastOffense}>
+                  <span className={styles.lastSurfaceTag}>
+                    Last ({off.lastSurface === "ask_ai" ? "Ask AI" : "Fan Chat"}):
+                  </span>{" "}
+                  {off.lastReason}
                 </div>
 
-                <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                <div className={styles.actionRow}>
                   <button
                     type="button"
-                    className="mini-btn"
+                    className={styles.actionBtn}
                     onClick={() => void toggleLogs(off.userId)}
                   >
                     {expandedUserId === off.userId ? "Hide Logs" : "View Logs"}
@@ -343,10 +424,12 @@ export function ModerationAdminCard({
                   {canModerate && !off.isBlocked && (
                     <button
                       type="button"
-                      className="mini-btn"
+                      className={styles.actionBtn}
                       disabled={busy}
                       onClick={() => {
-                        setConfirmBlockId(confirmBlockId === off.userId ? null : off.userId);
+                        setConfirmBlockId(
+                          confirmBlockId === off.userId ? null : off.userId,
+                        );
                         setConfirmDeleteId(null);
                       }}
                     >
@@ -357,7 +440,7 @@ export function ModerationAdminCard({
                   {canModerate && off.isBlocked && (
                     <button
                       type="button"
-                      className="mini-btn mini-btn-accent"
+                      className={`${styles.actionBtn} ${styles.actionBtnAccent}`}
                       disabled={busy}
                       onClick={() => void handleUnblock(off.userId)}
                     >
@@ -368,11 +451,12 @@ export function ModerationAdminCard({
                   {canDelete && (
                     <button
                       type="button"
-                      className="mini-btn"
+                      className={`${styles.actionBtn} ${styles.actionBtnDanger}`}
                       disabled={busy}
-                      style={{ color: "#fca5a5" }}
                       onClick={() => {
-                        setConfirmDeleteId(confirmDeleteId === off.userId ? null : off.userId);
+                        setConfirmDeleteId(
+                          confirmDeleteId === off.userId ? null : off.userId,
+                        );
                         setConfirmBlockId(null);
                       }}
                     >
@@ -382,29 +466,19 @@ export function ModerationAdminCard({
                 </div>
 
                 {confirmBlockId === off.userId && (
-                  <div style={{ display: "flex", gap: "0.4rem", flexWrap: "wrap", alignItems: "center" }}>
+                  <div className={styles.confirmRow}>
                     <input
                       type="text"
+                      className={styles.reasonInput}
                       value={blockReason}
                       onChange={(e) => setBlockReason(e.target.value)}
                       placeholder="Optional suspension reason"
                       maxLength={200}
-                      style={{
-                        flex: 1,
-                        minWidth: "160px",
-                        padding: "0.4rem 0.6rem",
-                        borderRadius: "0.4rem",
-                        border: "1px solid var(--border)",
-                        background: "var(--surface)",
-                        color: "var(--text)",
-                        fontSize: "0.82rem",
-                      }}
                     />
                     <button
                       type="button"
-                      className="mini-btn"
+                      className={`${styles.actionBtn} ${styles.actionBtnDanger}`}
                       disabled={busy}
-                      style={{ color: "#fca5a5" }}
                       onClick={() => void handleBlock(off.userId)}
                     >
                       Confirm Block
@@ -413,22 +487,21 @@ export function ModerationAdminCard({
                 )}
 
                 {confirmDeleteId === off.userId && (
-                  <div style={{ display: "flex", gap: "0.4rem", alignItems: "center", flexWrap: "wrap" }}>
-                    <span style={{ fontSize: "0.78rem", color: "#fca5a5" }}>
+                  <div className={styles.confirmRow}>
+                    <span className={styles.confirmText}>
                       Permanently delete this fan account?
                     </span>
                     <button
                       type="button"
-                      className="mini-btn"
+                      className={`${styles.actionBtn} ${styles.actionBtnDanger}`}
                       disabled={busy}
-                      style={{ color: "#fca5a5" }}
                       onClick={() => void handleDelete(off.userId)}
                     >
                       Confirm Delete
                     </button>
                     <button
                       type="button"
-                      className="mini-btn"
+                      className={styles.actionBtn}
                       onClick={() => setConfirmDeleteId(null)}
                     >
                       Cancel
@@ -437,43 +510,22 @@ export function ModerationAdminCard({
                 )}
 
                 {expandedUserId === off.userId && (
-                  <div
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "0.35rem",
-                      padding: "0.5rem",
-                      borderRadius: "0.45rem",
-                      background: "var(--surface)",
-                      border: "1px solid var(--border)",
-                    }}
-                  >
+                  <div className={styles.eventsPanel}>
                     {loadingEvents ? (
-                      <span className="muted" style={{ fontSize: "0.78rem" }}>
-                        Loading logs…
-                      </span>
+                      <span className={styles.subtitle}>Loading logs…</span>
                     ) : userEvents.length === 0 ? (
-                      <span className="muted" style={{ fontSize: "0.78rem" }}>
-                        No recent events.
-                      </span>
+                      <span className={styles.subtitle}>No recent events.</span>
                     ) : (
                       userEvents.map((evt) => (
-                        <div
-                          key={evt.id}
-                          style={{
-                            fontSize: "0.78rem",
-                            paddingBottom: "0.3rem",
-                            borderBottom: "1px solid var(--border)",
-                            overflowWrap: "anywhere",
-                          }}
-                        >
-                          <div style={{ display: "flex", justifyContent: "space-between", gap: "0.4rem" }}>
-                            <strong>
-                              [{evt.surface === "ask_ai" ? "Ask AI" : "Chat"}] {evt.category}
-                            </strong>
-                            <span className="muted">{evt.source}</span>
+                        <div key={evt.id} className={styles.eventItem}>
+                          <div className={styles.eventMeta}>
+                            <span className={styles.eventTag}>
+                              [{evt.surface === "ask_ai" ? "Ask AI" : "Chat"}]{" "}
+                              {evt.category}
+                            </span>
+                            <span className={styles.eventSource}>{evt.source}</span>
                           </div>
-                          <div>{evt.messageText}</div>
+                          <div className={styles.eventBody}>{evt.messageText}</div>
                         </div>
                       ))
                     )}
