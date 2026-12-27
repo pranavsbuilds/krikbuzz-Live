@@ -408,13 +408,39 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
         if (threadSnapshot.cycle !== null) {
           payload.cycle = threadSnapshot.cycle;
         }
+        const headers: Record<string, string> = { "Content-Type": "application/json" };
+        const token =
+          typeof window !== "undefined"
+            ? window.localStorage.getItem("krikbuzz_token")
+            : null;
+        if (token) {
+          headers.Authorization = `Bearer ${token}`;
+        }
+
         const res = await fetch(`/api/matches/${encodeURIComponent(matchId)}/ask`, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers,
           body: JSON.stringify(payload),
         });
         if (!res.ok) {
-          const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+          const errBody = (await res.json().catch(() => ({}))) as {
+            error?: string;
+            reason?: string;
+            strikeCount?: number;
+            code?: string;
+          };
+          if (res.status === 422) {
+            const strikeText =
+              errBody.strikeCount !== undefined
+                ? ` (Strike ${errBody.strikeCount}/5)`
+                : "";
+            throw new Error(
+              `${errBody.reason || errBody.error || "Question blocked by moderation."}${strikeText}`,
+            );
+          }
+          if (res.status === 403 && errBody.code === "ACCOUNT_BLOCKED") {
+            throw new Error(errBody.error || "Your account has been suspended.");
+          }
           throw new Error(
             errBody.error ||
               (res.status === 429

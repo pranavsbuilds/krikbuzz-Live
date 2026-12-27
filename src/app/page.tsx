@@ -6,6 +6,7 @@ import { LiveNowBanner } from "@/components/LiveNowBanner";
 import { MatchFeedPanel } from "@/components/MatchFeedPanel";
 import { MatchLiveProvider, useMatchLive } from "@/components/MatchLiveProvider";
 import { PredictionsPanel } from "@/components/PredictionsPanel";
+import { FanChatPanel } from "@/components/FanChatPanel";
 import { AskMatchPanel } from "@/components/AskMatchPanel";
 
 type TabId = "feed" | "predict" | "chat" | "ask";
@@ -79,14 +80,7 @@ function MatchCentreShell() {
               oversPerInnings={liveMatch?.oversPerInnings}
             />
           )}
-          {activeTab === "chat" && (
-            <div>
-              <h2 style={{ fontSize: "1rem", marginBottom: "0.35rem" }}>Fan Chat</h2>
-              <p className="muted">
-                Realtime match chat with rate-limiting and AI moderation.
-              </p>
-            </div>
-          )}
+          {activeTab === "chat" && <FanChatPanel matchId={matchId} />}
           {activeTab === "ask" && <AskMatchPanel matchId="demo" />}
         </section>
       </main>

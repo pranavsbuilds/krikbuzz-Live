@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { TOKEN_STORAGE_KEY } from "@/components/AuthBar";
+import { ModerationAdminCard } from "@/components/ModerationAdminCard";
 
 interface AuthUser {
   id: string;
@@ -505,6 +506,14 @@ export default function AdminPage() {
                 </p>
               )}
             </section>
+
+            {token && (
+              <ModerationAdminCard
+                token={token}
+                currentUserId={user.id}
+                isRootAdmin={user.isRootAdmin}
+              />
+            )}
 
             {user.isRootAdmin && (
               <section className="card">
