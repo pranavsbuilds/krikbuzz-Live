@@ -90,7 +90,6 @@ Copy `.env.example` to `.env` (never commit `.env` or real keys):
 - [x] **Admin invite hierarchy** — Env-only immutable root admin, hashed 24h one-time invites, live DB revocation, `MAX_ADMINS = 4`
 - [x] **Cross-surface Ask AI moderation strike logging** feeding the unified `/admin` repeat-offender queue
 - [x] **Dual chat room scopes** (`Tournament` room with match divider pills + `This Match` room) and **Community Rules modal**
-- [x] **Indigo Ledger UI redesign** with official SVG team logos and dedicated `/profile` page
 - [x] **Split LLM routing** (`COMMENTARY_PROVIDER=groq`, `ASK_PROVIDER=gemini`) to avoid quota exhaustion
 
 See [FEATURES.md](./FEATURES.md) for the complete tagged feature breakdown (`required`, `bonus`, `felt necessary`).

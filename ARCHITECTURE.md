@@ -56,7 +56,7 @@ All backend domains live as isolated modules inside `src/server/modules/` in a s
 - [x] **M5** Fan chat (`tournament` / `match`), rate limit, 3-stage hybrid AI moderation & `/admin` repeat-offender queue
 - [x] **M6a** Async non-blocking AI commentary (Groq + template fallback)
 - [x] **M6b** DB-grounded Ask the Match Q&A with refusal & moderation strikes
-- [x] **M7** Mobile-first Indigo Ledger UI, error sanitization, ARIA & keyboard support
+- [x] **M7** Mobile-first UI, error sanitization, ARIA & keyboard support
 
 ---
 

@@ -83,6 +83,5 @@ Complete list of implemented features across **M1–M7** and supporting work, ta
 | Mobile-first responsive layout (360–430px and desktop) | `required` | Works cleanly across tabs and modals |
 | Loading, empty, and error states | `required` | Consistent UX across Feed, Predictions, Ask, Chat, and Admin |
 | Keyboard & ARIA accessibility | `required` | Dialog focus/Escape handling, `aria-live`, `aria-pressed`, `role="alert"` |
-| Indigo Ledger UI redesign & official SVG team logos | `bonus` | CSS modules theme with fallback crest SVGs and `/profile` page |
 | Error sanitization & removal of internal debug tags | `felt necessary` | Hides raw HTTP status codes/`5xx` bodies and removes `llm`/`fallback`/`patch` badges |
 | `404` vs `501` chat availability handling | `felt necessary` | Shows clear unavailable message on `404` instead of preview-mode banner |
