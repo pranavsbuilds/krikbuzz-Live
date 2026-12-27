@@ -72,29 +72,20 @@ export function AuthBar() {
       : user.role === "admin"
         ? "Admin"
         : "Fan";
+    const profileHref = user.role === "admin" ? "/admin" : "/profile";
 
     return (
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "0.4rem",
-          flexWrap: "wrap",
-          justifyContent: "flex-end",
-        }}
-      >
-        <span className="status-pill" title={user.email}>
-          {user.name} · {roleLabel}
-        </span>
-        {user.role === "admin" && (
-          <Link
-            href="/admin"
-            className="mini-btn mini-btn-accent"
-            style={{ textDecoration: "none" }}
-          >
-            Admin
-          </Link>
-        )}
+      <div className="auth-bar">
+        <Link
+          href={profileHref}
+          className="auth-user-pill auth-user-link"
+          title={user.role === "admin" ? `Open Admin Console (${user.email})` : `Open Fan Profile (${user.email})`}
+          aria-label={`${user.name} — open ${user.role === "admin" ? "admin console" : "fan profile"}`}
+        >
+          <span className="auth-user-dot" aria-hidden="true" />
+          <span>{user.name}</span>
+          <span className="auth-role-tag">· {roleLabel}</span>
+        </Link>
         <button type="button" className="mini-btn" onClick={handleSignOut}>
           Sign Out
         </button>
@@ -103,26 +94,11 @@ export function AuthBar() {
   }
 
   return (
-    <div
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: "0.4rem",
-        flexWrap: "wrap",
-      }}
-    >
-      <Link
-        href="/login"
-        className="mini-btn"
-        style={{ textDecoration: "none", color: "var(--text)" }}
-      >
+    <div className="auth-bar">
+      <Link href="/login" className="mini-btn">
         Sign In
       </Link>
-      <Link
-        href="/signup"
-        className="mini-btn mini-btn-accent"
-        style={{ textDecoration: "none" }}
-      >
+      <Link href="/signup" className="mini-btn mini-btn-accent">
         Sign Up
       </Link>
     </div>

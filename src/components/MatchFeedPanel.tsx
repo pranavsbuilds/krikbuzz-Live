@@ -5,50 +5,62 @@ import { useMatchLive, type FeedBall } from "@/components/MatchLiveProvider";
 import { TournamentQueueBar } from "@/components/TournamentQueueBar";
 import { fixtureBelongsToTournament } from "@/lib/watch-prefs";
 import { groupBallsByOver } from "@/lib/ws-reconnect";
+import styles from "./MatchFeedPanel.module.css";
 
-function ballBadge(ball: FeedBall): { text: string; tone: string } {
-  if (ball.isWicket) return { text: "W", tone: "badge-wicket" };
-  if (ball.extrasType === "wide") return { text: `${ball.totalRuns}WD`, tone: "badge-extra" };
-  if (ball.extrasType === "no_ball") return { text: `${ball.totalRuns}NB`, tone: "badge-extra" };
-  if (ball.runsOffBat === 6) return { text: "6", tone: "badge-six" };
-  if (ball.runsOffBat === 4) return { text: "4", tone: "badge-four" };
-  return { text: String(ball.totalRuns), tone: "badge-dot" };
+function ballBadge(ball: FeedBall): { text: string; toneClass: string } {
+  if (ball.isWicket) return { text: "W", toneClass: styles.badgeWicket };
+  if (ball.extrasType === "wide") return { text: `${ball.totalRuns}WD`, toneClass: styles.badgeExtra };
+  if (ball.extrasType === "no_ball") return { text: `${ball.totalRuns}NB`, toneClass: styles.badgeExtra };
+  if (ball.runsOffBat === 6) return { text: "6", toneClass: styles.badgeSix };
+  if (ball.runsOffBat === 4) return { text: "4", toneClass: styles.badgeFour };
+  return { text: String(ball.totalRuns), toneClass: styles.badgeDot };
 }
+
+type InningsFilter = "all" | 1 | 2;
 
 export function MatchFeedPanel() {
   const {
     prefs,
     season,
     upcoming,
+    activeFixtureId,
     loading,
     error,
     wsStatus,
     balls,
-    watchState,
-    frozenBanner,
     replayTruncatedNotice,
     replay,
     fetchSnapshot,
     retryConnection,
     dismissReplayTruncated,
     watchLive,
-    followNewSeason,
     toggleFollowSeason,
     toggleFixtureQueue,
-    startReplay,
     watchFixture,
     toggleReplayPlaying,
     skipReplayToEnd,
   } = useMatchLive();
 
   const [expandedOvers, setExpandedOvers] = useState<Record<string, boolean>>({});
+  const [inningsFilter, setInningsFilter] = useState<InningsFilter>("all");
   const activeFeedCycle = replay.active ? replay.cycle : prefs.watchedCycle;
 
   useEffect(() => {
     setExpandedOvers({});
+    setInningsFilter("all");
   }, [activeFeedCycle]);
 
   const overGroups = useMemo(() => groupBallsByOver(balls), [balls]);
+  const hasBothInnings = useMemo(() => {
+    const seen = new Set<number>();
+    for (const group of overGroups) seen.add(group.innings);
+    return seen.has(1) && seen.has(2);
+  }, [overGroups]);
+
+  const visibleOverGroups = useMemo(() => {
+    if (!hasBothInnings || inningsFilter === "all") return overGroups;
+    return overGroups.filter((group) => group.innings === inningsFilter);
+  }, [hasBothInnings, inningsFilter, overGroups]);
 
   const isFollowingSeason = Boolean(
     season &&
@@ -67,15 +79,29 @@ export function MatchFeedPanel() {
             ? "Offline"
             : "Live (HTTP)";
 
+  const wsDotClass =
+    wsStatus === "open"
+      ? styles.wsDotOpen
+      : wsStatus === "reconnecting" || wsStatus === "connecting"
+        ? styles.wsDotWarn
+        : error
+          ? styles.wsDotOff
+          : styles.wsDotOpen;
+
+  const replayProgressPct =
+    replay.queue.length > 0
+      ? Math.min(100, Math.round((replay.index / replay.queue.length) * 100))
+      : 0;
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
+    <div className={styles.root}>
       <TournamentQueueBar
         season={season}
         upcoming={upcoming}
         loading={loading}
         error={error}
         isFollowingTournament={isFollowingSeason}
-        watchedFixtureId={prefs.watchedFixtureId}
+        watchedFixtureId={activeFixtureId}
         queuedFixtureIds={prefs.queuedFixtureIds}
         onToggleFollowTournament={toggleFollowSeason}
         onToggleFixtureQueue={toggleFixtureQueue}
@@ -84,17 +110,14 @@ export function MatchFeedPanel() {
 
       {replayTruncatedNotice && (
         <section
-          className="card state-card"
+          className={styles.noticeCard}
           role="alert"
           aria-label="Replay truncated notice"
-          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "0.5rem" }}
         >
-          <p className="muted" style={{ fontSize: "0.82rem" }}>
-            {replayTruncatedNotice}
-          </p>
+          <p className={styles.noticeText}>{replayTruncatedNotice}</p>
           <button
             type="button"
-            className="mini-btn"
+            className={styles.miniBtn}
             aria-label="Dismiss skipped deliveries notice"
             onClick={dismissReplayTruncated}
           >
@@ -103,145 +126,92 @@ export function MatchFeedPanel() {
         </section>
       )}
 
-      {watchState && (
-        <section className="card state-card" aria-live="polite" aria-label="Match return update">
-          {watchState.reason === "match_ended_same_tournament" && (
-            <>
-              <h2 className="state-title">Your watched match has ended</h2>
-              {watchState.fixture && (
-                <div className="final-summary">
-                  <p style={{ fontWeight: 700 }}>
-                    {watchState.fixture.teamA.shortName} vs {watchState.fixture.teamB.shortName} ·{" "}
-                    {watchState.fixture.round === "FINAL"
-                      ? "Final"
-                      : `${watchState.fixture.round}${watchState.fixture.slot}`}
-                  </p>
-                  {watchState.fixture.resultSummary && (
-                    <p className="accent-text">{watchState.fixture.resultSummary}</p>
-                  )}
-                  <div className="innings-grid">
-                    {watchState.fixture.innings1 && (
-                      <p className="muted">
-                        Inn 1: {watchState.fixture.innings1.runs}/{watchState.fixture.innings1.wickets} ({watchState.fixture.innings1.overs})
-                      </p>
-                    )}
-                    {watchState.fixture.innings2 && (
-                      <p className="muted">
-                        Inn 2: {watchState.fixture.innings2.runs}/{watchState.fixture.innings2.wickets} ({watchState.fixture.innings2.overs})
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-              <div className="state-actions">
-                <button
-                  type="button"
-                  className="pill-btn"
-                  onClick={() => void startReplay(watchState.watchedCycle, prefs.lastSeq)}
-                >
-                  Replay remaining balls (1 ball/s)
-                </button>
-                <button type="button" className="pill-btn pill-btn-active" onClick={() => void watchLive()}>
-                  Watch Live
-                </button>
-              </div>
-            </>
-          )}
-
-          {watchState.reason === "tournament_ended" && (
-            <>
-              <h2 className="state-title">
-                {watchState.tournament?.seasonLabel ?? "Tournament"} Complete
-              </h2>
-              {watchState.tournament?.championTeamName && (
-                <p className="accent-text" style={{ fontWeight: 700 }}>
-                  Champion: {watchState.tournament.championTeamName}
-                </p>
-              )}
-              {watchState.fixture?.resultSummary && (
-                <p className="muted">
-                  Last watched ({watchState.fixture.teamA.shortName} vs {watchState.fixture.teamB.shortName}):{" "}
-                  {watchState.fixture.resultSummary}
-                </p>
-              )}
-              <div className="state-actions">
-                <button type="button" className="pill-btn" onClick={() => void followNewSeason()}>
-                  Follow {season?.seasonLabel ?? "New Season"}
-                </button>
-                <button type="button" className="pill-btn pill-btn-active" onClick={() => void watchLive()}>
-                  Watch Live
-                </button>
-              </div>
-            </>
-          )}
-
-          {watchState.reason === "expired" && (
-            <>
-              <h2 className="state-title">Previous match archived</h2>
-              <p className="muted">
-                The match you were watching is no longer retained. Jump back into the live game anytime.
-              </p>
-              <div className="state-actions">
-                <button type="button" className="pill-btn pill-btn-active" onClick={() => void watchLive()}>
-                  Watch Live
-                </button>
-              </div>
-            </>
-          )}
-        </section>
-      )}
-
-      {frozenBanner && !watchState && (
-        <section className="card state-card" aria-live="polite">
-          <p className="muted">{frozenBanner}</p>
-          <div className="state-actions">
-            <button type="button" className="pill-btn pill-btn-active" onClick={() => void watchLive()}>
-              Watch Live
-            </button>
-          </div>
-        </section>
-      )}
-
       {replay.active && (
-        <section className="card replay-bar" aria-label="Paced replay controls">
-          <div className="replay-row">
-            <span className="muted">
+        <section className={styles.replayBar} aria-label="Paced replay controls">
+          <div className={styles.replayRow}>
+            <span className={styles.replayMeta}>
+              <span className={styles.replayDot} aria-hidden="true" />
               {replay.loading
                 ? "Loading match deliveries..."
                 : replay.error
                   ? replay.error
                   : `Replay ${replay.index}/${replay.queue.length} · 1 ball/s`}
             </span>
-            <div className="state-actions" style={{ marginTop: 0 }}>
+            <div className={styles.stateActions} style={{ marginTop: 0 }}>
               {!replay.loading && !replay.error && replay.index < replay.queue.length && (
                 <>
-                  <button type="button" className="mini-btn mini-btn-active" onClick={toggleReplayPlaying}>
+                  <button
+                    type="button"
+                    className={`${styles.miniBtn} ${styles.miniBtnActive}`}
+                    onClick={toggleReplayPlaying}
+                  >
                     {replay.playing ? "Pause" : "Resume"}
                   </button>
-                  <button type="button" className="mini-btn" onClick={skipReplayToEnd}>
+                  <button type="button" className={styles.miniBtn} onClick={skipReplayToEnd}>
                     Skip to End
                   </button>
                 </>
               )}
-              <button type="button" className="mini-btn" onClick={() => void watchLive()}>
+              <button type="button" className={styles.miniBtn} onClick={() => void watchLive()}>
                 Watch Live
               </button>
             </div>
           </div>
+          {!replay.loading && !replay.error && replay.queue.length > 0 && (
+            <div className={styles.replayProgressTrack} aria-hidden="true">
+              <div
+                className={styles.replayProgressFill}
+                style={{ width: `${replayProgressPct}%` }}
+              />
+            </div>
+          )}
         </section>
       )}
 
-      <section aria-label="Ball-by-ball commentary feed">
-        <div className="feed-header">
-          <h2 style={{ fontSize: "1rem" }}>Ball-by-Ball Feed</h2>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.45rem" }}>
-            <span className="muted" style={{ fontSize: "0.75rem" }}>
+      <section className={styles.feedSection} aria-label="Ball-by-ball commentary feed">
+        <div className={styles.feedHeader}>
+          <div className={styles.feedTitleGroup}>
+            <h2 className={styles.feedTitle}>Ball-by-Ball Feed</h2>
+            {hasBothInnings && (
+              <div
+                className={styles.inningsSwitcher}
+                role="tablist"
+                aria-label="Filter commentary by innings"
+              >
+                {(
+                  [
+                    { key: "all", label: "All" },
+                    { key: 1, label: "Inn 1" },
+                    { key: 2, label: "Inn 2" },
+                  ] as const
+                ).map((tab) => {
+                  const active = inningsFilter === tab.key;
+                  return (
+                    <button
+                      key={String(tab.key)}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      className={`${styles.inningsTab} ${active ? styles.inningsTabActive : ""}`}
+                      onClick={() => setInningsFilter(tab.key)}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className={styles.statusGroup}>
+            <span className={styles.wsBadge}>
+              <span className={`${styles.wsDot} ${wsDotClass}`} aria-hidden="true" />
               {wsLabel}
             </span>
             {(wsStatus === "offline" || wsStatus === "reconnecting") && (
               <button
                 type="button"
-                className="mini-btn mini-btn-active"
+                className={`${styles.miniBtn} ${styles.miniBtnActive}`}
                 onClick={retryConnection}
               >
                 Retry
@@ -251,23 +221,27 @@ export function MatchFeedPanel() {
         </div>
 
         {loading ? (
-          <p className="muted">Loading live deliveries...</p>
+          <div className={styles.emptyBox}>Loading live deliveries...</div>
         ) : error ? (
-          <div className="state-actions">
-            <p className="muted" role="alert">
+          <div className={styles.errorBox}>
+            <p role="alert" style={{ margin: 0 }}>
               {error}
             </p>
-            <button type="button" className="mini-btn mini-btn-active" onClick={() => void fetchSnapshot()}>
+            <button
+              type="button"
+              className={`${styles.miniBtn} ${styles.miniBtnActive}`}
+              onClick={() => void fetchSnapshot()}
+            >
               Retry
             </button>
           </div>
         ) : balls.length === 0 ? (
-          <p className="muted">
+          <div className={styles.emptyBox}>
             Waiting for the next delivery on this match. Live balls appear automatically.
-          </p>
+          </div>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}>
-            {overGroups.map((group, idx) => {
+          <div className={styles.overList}>
+            {visibleOverGroups.map((group, idx) => {
               const isExpanded = expandedOvers[group.key] ?? idx === 0;
               const chronological = [...group.balls].reverse();
               const summaryText = `${group.runs} run${group.runs === 1 ? "" : "s"}${
@@ -275,85 +249,64 @@ export function MatchFeedPanel() {
               }`;
 
               return (
-                <div
-                  key={group.key}
-                  style={{
-                    border: "1px solid var(--border)",
-                    borderRadius: "0.6rem",
-                    background: "var(--surface)",
-                    overflow: "hidden",
-                  }}
-                >
+                <div key={group.key} className={styles.overCard}>
                   <button
                     type="button"
                     aria-expanded={isExpanded}
+                    className={`${styles.overHeaderBtn} ${
+                      isExpanded ? styles.overHeaderExpanded : ""
+                    }`}
                     onClick={() =>
                       setExpandedOvers((prev) => ({
                         ...prev,
                         [group.key]: !isExpanded,
                       }))
                     }
-                    style={{
-                      width: "100%",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: "0.5rem",
-                      flexWrap: "wrap",
-                      padding: "0.55rem 0.7rem",
-                      background: "var(--surface-elevated)",
-                      border: "none",
-                      borderBottom: isExpanded ? "1px solid var(--border)" : "none",
-                      color: "var(--text)",
-                      font: "inherit",
-                      cursor: "pointer",
-                      textAlign: "left",
-                    }}
                   >
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.45rem", flexWrap: "wrap" }}>
-                      <strong style={{ fontSize: "0.82rem" }}>{group.overLabel}</strong>
-                      <span className="muted" style={{ fontSize: "0.75rem", fontVariantNumeric: "tabular-nums" }}>
-                        {summaryText}
-                      </span>
+                    <div className={styles.overInfo}>
+                      <strong className={styles.overLabel}>{group.overLabel}</strong>
+                      <span className={styles.overSummary}>{summaryText}</span>
                     </div>
-                    <div style={{ display: "flex", alignItems: "center", gap: "0.3rem", flexWrap: "wrap" }}>
+                    <div className={styles.overChipsRow}>
                       {chronological.map((b) => {
                         const chip = ballBadge(b);
                         return (
                           <span
                             key={`chip-${b.seq}`}
-                            className={`ball-badge ${chip.tone}`}
-                            style={{ minWidth: "1.55rem", fontSize: "0.68rem", padding: "0.1rem 0.28rem" }}
+                            className={`${styles.ballBadge} ${styles.chipBadge} ${chip.toneClass}`}
                           >
                             {chip.text}
                           </span>
                         );
                       })}
-                      <span className="muted" style={{ fontSize: "0.72rem", marginLeft: "0.2rem" }}>
+                      <span className={styles.overToggleText}>
                         {isExpanded ? "Hide" : "Show"}
                       </span>
                     </div>
                   </button>
 
                   {isExpanded && (
-                    <ul className="ball-list" style={{ padding: "0.5rem" }}>
+                    <ul className={styles.ballList}>
                       {group.balls.map((ball) => {
                         const badge = ballBadge(ball);
                         return (
-                          <li key={ball.seq} className="ball-item">
-                            <span className={`ball-badge ${badge.tone}`} aria-label={badge.text}>
+                          <li key={ball.seq} className={styles.ballItem}>
+                            <span
+                              className={`${styles.ballBadge} ${badge.toneClass}`}
+                              aria-label={badge.text}
+                            >
                               {badge.text}
                             </span>
-                            <div className="ball-body">
-                              <div className="ball-meta">
-                                <span className="ball-over">
+                            <div className={styles.ballBody}>
+                              <div className={styles.ballMeta}>
+                                <span className={styles.ballOver}>
                                   {ball.overNum}.{ball.ballInOver}
                                 </span>
-                                <span className="muted" style={{ fontSize: "0.78rem" }}>
+                                <span className={styles.ballMatchup}>
                                   {ball.bowler.name} to {ball.batter.name}
                                 </span>
                               </div>
-                              <p className="ball-commentary">
+                              <p className={styles.ballCommentary}>
                                 {ball.commentary ??
                                   (ball.isWicket
                                     ? `Wicket! ${ball.batter.name} departs.`

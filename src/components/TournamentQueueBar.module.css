@@ -1,0 +1,450 @@
+.queueCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1.5px solid var(--outline);
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+}
+
+.queueHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+}
+
+.queueHeadingWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.queueTitle {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.queueSubtitle {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.followSwitch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.42rem;
+  min-height: 38px;
+  padding: 0.42rem 0.9rem;
+  border-radius: var(--radius-pill);
+  border: 1.5px solid var(--outline);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.followSwitch:hover {
+  background: var(--primary-container);
+  border-color: var(--accent);
+  color: var(--on-primary-container);
+}
+
+.followSwitch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.followSwitchActive {
+  background: var(--primary-container);
+  border-color: var(--accent);
+  color: var(--on-primary-container);
+}
+
+.switchDot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--outline);
+  transition: background 0.15s ease;
+}
+
+.switchDotActive {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+}
+
+/* Season Fixture Strip */
+.fixtureStrip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--outline) transparent;
+}
+
+.fixtureChip {
+  flex: 0 0 auto;
+  min-width: 184px;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  border: 1.5px solid var(--outline);
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.fixtureChip:hover {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.fixtureChipQueued {
+  background: var(--primary-container);
+  border-color: var(--container-border);
+}
+
+.fixtureChipWatched {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.fixtureChipTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.45rem;
+}
+
+.fixtureRound {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.fixtureStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.12rem 0.45rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: var(--track-bg);
+  border: 1.5px solid var(--outline);
+  color: var(--text-secondary);
+}
+
+.fixtureStatusLive {
+  background: var(--live-bg);
+  border-color: var(--live-border);
+  color: var(--live-fg);
+}
+
+.fixtureStatusUpcoming {
+  background: var(--upcoming-bg);
+  border-color: var(--upcoming-border);
+  color: var(--upcoming-fg);
+}
+
+.livePulseDot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--live-dot);
+  animation: livePulse 1.4s ease-in-out infinite;
+}
+
+@keyframes livePulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
+
+.fixtureTeams {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+
+.vsText {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: lowercase;
+}
+
+.fixtureActions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: auto;
+}
+
+/* Action Buttons (>=36px hit target) */
+.chipBtn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0.32rem 0.65rem;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--outline);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.chipBtn:hover {
+  background: var(--primary-container);
+  border-color: var(--accent);
+  color: var(--on-primary-container);
+}
+
+.chipBtn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.chipBtnWatched {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+
+.chipBtnWatched:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--on-primary);
+}
+
+.chipBtnQueued {
+  background: var(--primary-container);
+  border-color: var(--accent);
+  color: var(--on-primary-container);
+}
+
+.chipBtnQueued:hover {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+}
+
+/* Upcoming Seasons Bracket (Collapsed by default; full team names always visible) */
+.upcomingSection {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding-top: 0.75rem;
+  border-top: 1.5px solid var(--outline);
+}
+
+.upcomingToggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: var(--radius-md);
+  border: 1.5px solid var(--outline);
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.upcomingToggle:hover {
+  border-color: var(--accent);
+  background: var(--surface);
+}
+
+.upcomingToggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.upcomingToggleLeft {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.upcomingHeading {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+}
+
+.upcomingQueuedBadge {
+  padding: 0.12rem 0.5rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.68rem;
+  font-weight: 800;
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border: 1.5px solid var(--container-border);
+}
+
+.upcomingTogglePill {
+  padding: 0.2rem 0.65rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.72rem;
+  font-weight: 800;
+  background: var(--surface);
+  color: var(--on-primary-container);
+  border: 1.5px solid var(--container-border);
+}
+
+.upcomingList {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 720px) {
+  .upcomingList {
+    grid-template-columns: 1fr;
+  }
+}
+
+.upcomingSeasonCard {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-subtle);
+  border: 1.5px solid var(--outline);
+  min-width: 0;
+}
+
+.upcomingSeasonHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.upcomingMeta {
+  margin: 0;
+  font-size: 0.74rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.upcomingQfGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.upcomingQfRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1.5px solid var(--outline);
+  min-width: 0;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.upcomingQfRow:hover {
+  border-color: var(--accent);
+}
+
+.upcomingQfRowQueued {
+  background: var(--primary-container);
+  border-color: var(--container-border);
+}
+
+.upcomingQfMatchup {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.upcomingQfLabel {
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.qfQueueBtn {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 0.25rem 0.62rem;
+}
+
+.statusMessage {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.errorMessage {
+  margin: 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--live-fg);
+}
+
+@media (max-width: 420px) {
+  .queueCard {
+    padding: 10px 12px;
+  }
+
+  .upcomingList {
+    grid-template-columns: 1fr;
+  }
+}

@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMatchLive } from "@/components/MatchLiveProvider";
+import { TeamLogo } from "@/components/TeamLogo";
+import styles from "./PredictionsPanel.module.css";
 
 type PredictionBucket = "0-5" | "6-10" | "11+";
 type PredictionStatus = "pending" | "scored" | "void";
@@ -79,6 +81,29 @@ function toPredictionMaps(list: PredictionItem[]) {
     keys[k] = true;
   }
   return { map, keys };
+}
+
+function getRankBadgeClass(rank: number): string {
+  if (rank === 1) return `${styles.rankBadge} ${styles.rankGold}`;
+  if (rank === 2) return `${styles.rankBadge} ${styles.rankSilver}`;
+  if (rank === 3) return `${styles.rankBadge} ${styles.rankBronze}`;
+  return styles.rankBadge;
+}
+
+function getPickStatusMeta(pred: PredictionItem): { label: string; className: string } {
+  if (pred.status === "void") {
+    return { label: "Void", className: `${styles.statusPill} ${styles.statusVoid}` };
+  }
+  if (pred.status === "scored") {
+    if (pred.points === 10) {
+      return { label: "Exact", className: `${styles.statusPill} ${styles.statusCorrect}` };
+    }
+    if (pred.points === 3) {
+      return { label: "Close", className: `${styles.statusPill} ${styles.statusClose}` };
+    }
+    return { label: "Miss", className: `${styles.statusPill} ${styles.statusIncorrect}` };
+  }
+  return { label: "Pending", className: `${styles.statusPill} ${styles.statusOpen}` };
 }
 
 interface PredictionsPanelProps {
@@ -354,7 +379,14 @@ export function PredictionsPanel({
   };
 
   if (loading) {
-    return <p className="muted">Loading predictions…</p>;
+    return (
+      <div className={styles.loadingWrap} aria-busy="true">
+        <p className={styles.loadingText}>Loading predictions…</p>
+        <div className={styles.skeletonBar} aria-hidden="true" />
+        <div className={styles.skeletonBar} aria-hidden="true" />
+        <div className={styles.skeletonBar} aria-hidden="true" />
+      </div>
+    );
   }
 
   const phaseNote =
@@ -366,102 +398,130 @@ export function PredictionsPanel({
           ? "Next over starting shortly"
           : "Tap to save · auto-locks on ball 1";
 
+  const isLivePhase = liveMatch?.status === "live";
+  const allPicks = Object.values(predictions).sort((a, b) =>
+    a.innings !== b.innings ? a.innings - b.innings : a.over - b.over,
+  );
+  const inningsPicks = allPicks.filter((p) => p.innings === innings);
+  const totalMatchPoints = allPicks.reduce((sum, p) => sum + (p.points ?? 0), 0);
+
   const activeView = scope === "season" ? seasonState : matchState;
   const showPinnedCurrentUser = activeView.currentUserEntry !== null && activeView.currentUserEntry.rank > 10;
 
-  const renderRow = (entry: LeaderboardEntry) => {
+  const renderLeaderboardRow = (entry: LeaderboardEntry) => {
     const isYou = Boolean(currentUserId && entry.userId === currentUserId);
     return (
-      <div
+      <tr
         key={`${scope}-${entry.userId}`}
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          padding: "0.45rem 0.7rem",
-          background: isYou ? "rgba(34, 197, 94, 0.14)" : "var(--surface-elevated)",
-          border: isYou ? "1px solid var(--accent)" : "1px solid transparent",
-          borderRadius: "0.45rem",
-          fontSize: "0.85rem",
-        }}
+        className={`${styles.lbRow} ${isYou ? styles.lbRowYou : ""}`}
       >
-        <span>
-          <strong>#{entry.rank}</strong> {entry.name}
-          {isYou && (
-            <span
-              className="status-pill"
-              style={{ marginLeft: "0.4rem", color: "#86efac", borderColor: "rgba(34, 197, 94, 0.5)" }}
-            >
-              You
-            </span>
-          )}
-        </span>
-        <span style={{ fontVariantNumeric: "tabular-nums" }}>
-          <strong>{entry.points}</strong> pts · {entry.exactHits} exact
-        </span>
-      </div>
+        <td>
+          <span className={getRankBadgeClass(entry.rank)}>#{entry.rank}</span>
+        </td>
+        <td>
+          <span className={styles.playerCell}>
+            <span className={styles.playerName}>{entry.name}</span>
+            {isYou && <span className={styles.youPill}>You</span>}
+          </span>
+        </td>
+        <td className={`${styles.colNum} ${styles.exactCell}`}>{entry.exactHits}</td>
+        <td className={`${styles.colNum} ${styles.ptsCell}`}>{entry.points}</td>
+      </tr>
     );
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
-        <h2 style={{ fontSize: "1rem" }}>Innings {innings} Predictions</h2>
-        <span className="muted" style={{ fontSize: "0.78rem" }}>{phaseNote}</span>
+    <div className={styles.panel}>
+      {/* Header Card */}
+      <div className={styles.headerCard}>
+        <div className={styles.headerTop}>
+          <div className={styles.titleGroup}>
+            <div className={styles.titleRow}>
+              <h2 className={styles.title}>Innings {innings} Predictions</h2>
+              {liveMatch?.teamA && liveMatch?.teamB && (
+                <span className={styles.matchupChip}>
+                  <TeamLogo team={liveMatch.teamA.shortName || liveMatch.teamA.name} size="sm" />
+                  <span>{liveMatch.teamA.shortName}</span>
+                  <span className={styles.matchupVs}>vs</span>
+                  <TeamLogo team={liveMatch.teamB.shortName || liveMatch.teamB.name} size="sm" />
+                  <span>{liveMatch.teamB.shortName}</span>
+                </span>
+              )}
+            </div>
+            <span className={styles.scoringHint}>Exact bucket +10 pts · Adjacent +3 pts</span>
+          </div>
+
+          <span className={styles.phasePill}>
+            <span
+              className={`${styles.phaseDot} ${isLivePhase ? styles.phaseDotLive : ""}`}
+              aria-hidden="true"
+            />
+            {phaseNote}
+          </span>
+        </div>
+
+        {token && (
+          <div className={styles.headerMeta}>
+            <span className={styles.statPill}>
+              Picks: <strong className={styles.statPillStrong}>{inningsPicks.length}/{oversPerInnings}</strong>
+            </span>
+            <span className={styles.statPill}>
+              Match Pts: <strong className={styles.statPillStrong}>{totalMatchPoints}</strong>
+            </span>
+          </div>
+        )}
       </div>
 
       {!token && (
-        <p className="muted" role="status">
-          <Link href="/login" style={{ color: "#86efac", textDecoration: "underline" }}>
+        <p className={styles.authBanner} role="status">
+          <span>Sign in to lock your over predictions. Live leaderboard is visible below.</span>
+          <Link href="/login" className={styles.authLink}>
             Sign in
-          </Link>{" "}
-          to lock your picks. Live leaderboard is visible below.
+          </Link>
         </p>
       )}
+
       {notice && (
-        <p role="alert" style={{ color: "#fca5a5", fontSize: "0.82rem" }}>
+        <p role="alert" className={styles.alertBanner}>
           {notice}
         </p>
       )}
 
-      <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
+      {/* Prediction Cards Grid */}
+      <div className={styles.oversGrid}>
         {Array.from({ length: oversPerInnings }, (_, i) => i + 1).map((over) => {
           const key = overKey(innings, over);
           const pred = predictions[key];
           const locked = Boolean(startedOvers[key]) || pred?.status === "scored" || pred?.status === "void";
 
           let badge = "Open";
-          let badgeColor = "#86efac";
+          let badgeClass = `${styles.statusPill} ${styles.statusOpen}`;
           if (pred?.status === "scored") {
             badge = `${pred.points && pred.points > 0 ? `+${pred.points}` : "0"} pts`;
-            badgeColor = pred.points === 10 ? "#22c55e" : pred.points === 3 ? "#facc15" : "#94a3b8";
+            badgeClass =
+              pred.points === 10
+                ? `${styles.statusPill} ${styles.statusCorrect}`
+                : pred.points === 3
+                  ? `${styles.statusPill} ${styles.statusClose}`
+                  : `${styles.statusPill} ${styles.statusIncorrect}`;
           } else if (pred?.status === "void") {
             badge = "Void";
-            badgeColor = "#94a3b8";
+            badgeClass = `${styles.statusPill} ${styles.statusVoid}`;
           } else if (locked) {
             badge = "Locked";
-            badgeColor = "#fca5a5";
+            badgeClass = `${styles.statusPill} ${styles.statusLocked}`;
           }
 
           return (
             <div
               key={key}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-                gap: "0.5rem",
-                padding: "0.6rem 0.75rem",
-                background: "var(--surface-elevated)",
-                border: "1px solid var(--border)",
-                borderRadius: "0.6rem",
-              }}
+              className={`${styles.overCard} ${pred ? styles.overCardSelected : ""} ${locked ? styles.overCardLocked : ""}`}
             >
-              <div>
-                <div style={{ fontWeight: 600, fontSize: "0.9rem" }}>Over {over}</div>
-                <div style={{ fontSize: "0.75rem", color: badgeColor }}>{badge}</div>
+              <div className={styles.overHeader}>
+                <span className={styles.overTitle}>Over {over}</span>
+                <span className={badgeClass}>{badge}</span>
               </div>
-              <div style={{ display: "flex", gap: "0.35rem" }} role="group" aria-label={`Over ${over} runs bucket`}>
+              <div className={styles.bucketGroup} role="group" aria-label={`Over ${over} runs bucket`}>
                 {BUCKETS.map((b) => {
                   const selected = pred?.bucket === b;
                   return (
@@ -471,19 +531,10 @@ export function PredictionsPanel({
                       disabled={locked || !token}
                       aria-pressed={selected}
                       onClick={() => handleTapBucket(over, b)}
-                      style={{
-                        padding: "0.35rem 0.65rem",
-                        borderRadius: "999px",
-                        border: selected ? "1px solid var(--accent)" : "1px solid var(--border)",
-                        background: selected ? "rgba(34, 197, 94, 0.2)" : "var(--surface)",
-                        color: selected ? "#86efac" : "var(--text)",
-                        fontSize: "0.78rem",
-                        fontWeight: 600,
-                        cursor: locked || !token ? "not-allowed" : "pointer",
-                        opacity: locked && !selected ? 0.55 : 1,
-                      }}
+                      className={`${styles.bucketBtn} ${selected ? styles.bucketBtnSelected : ""} ${locked && !selected ? styles.bucketBtnDimmed : ""}`}
                     >
-                      {b}
+                      <span>{b}</span>
+                      <span className={styles.bucketUnit}>runs</span>
                     </button>
                   );
                 })}
@@ -493,20 +544,67 @@ export function PredictionsPanel({
         })}
       </div>
 
-      <div>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", marginBottom: "0.5rem", flexWrap: "wrap" }}>
-          <h3 style={{ fontSize: "0.95rem" }}>
-            Live Leaderboard
+      {/* Your Picks History Ledger */}
+      {token && (
+        <section className={styles.sectionCard} aria-label="Your picks history">
+          <div className={styles.sectionHeader}>
+            <div className={styles.sectionTitleGroup}>
+              <h3 className={styles.sectionTitle}>Your Picks</h3>
+              <span className={styles.countPill}>{allPicks.length}</span>
+            </div>
+          </div>
+
+          {allPicks.length === 0 ? (
+            <p className={styles.emptyState}>
+              No picks locked yet for this match. Tap a run bucket above to enter.
+            </p>
+          ) : (
+            <div className={styles.picksList}>
+              {allPicks.map((p) => {
+                const statusMeta = getPickStatusMeta(p);
+                return (
+                  <div key={`${p.innings}:${p.over}`} className={styles.pickRow}>
+                    <span className={styles.pickOver}>
+                      Inn {p.innings} · Ov {p.over}
+                    </span>
+                    <div className={styles.pickDetails}>
+                      <span className={styles.pickBucket}>{p.bucket} runs</span>
+                      {p.status === "scored" && p.actualRuns !== null && (
+                        <span className={styles.pickActual}>
+                          Actual: {p.actualRuns}
+                          {p.actualBucket ? ` (${p.actualBucket})` : ""}
+                        </span>
+                      )}
+                    </div>
+                    <div className={styles.pickOutcome}>
+                      {p.status === "scored" && (
+                        <span className={styles.pickPoints}>
+                          {p.points && p.points > 0 ? `+${p.points}` : "0"} pts
+                        </span>
+                      )}
+                      <span className={statusMeta.className}>{statusMeta.label}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Live Leaderboard */}
+      <section className={styles.sectionCard} aria-label="Live leaderboard">
+        <div className={styles.sectionHeader}>
+          <div className={styles.sectionTitleGroup}>
+            <h3 className={styles.sectionTitle}>Live Leaderboard</h3>
             {activeView.totalPlayers > 0 && (
-              <span className="muted" style={{ fontSize: "0.75rem", marginLeft: "0.4rem" }}>
-                Top 10 of {activeView.totalPlayers}
-              </span>
+              <span className={styles.countPill}>Top 10 of {activeView.totalPlayers}</span>
             )}
-          </h3>
-          <div style={{ display: "flex", gap: "0.35rem" }} role="group" aria-label="Leaderboard scope">
+          </div>
+          <div className={styles.scopeToggle} role="group" aria-label="Leaderboard scope">
             <button
               type="button"
-              className={`mini-btn ${scope === "season" ? "mini-btn-active" : ""}`}
+              className={`${styles.scopeBtn} ${scope === "season" ? styles.scopeBtnActive : ""}`}
               aria-pressed={scope === "season"}
               onClick={() => setScope("season")}
             >
@@ -514,7 +612,7 @@ export function PredictionsPanel({
             </button>
             <button
               type="button"
-              className={`mini-btn ${scope === "match" ? "mini-btn-active" : ""}`}
+              className={`${styles.scopeBtn} ${scope === "match" ? styles.scopeBtnActive : ""}`}
               aria-pressed={scope === "match"}
               onClick={() => setScope("match")}
             >
@@ -524,25 +622,39 @@ export function PredictionsPanel({
         </div>
 
         {activeView.top10.length === 0 ? (
-          <p className="muted" style={{ fontSize: "0.82rem" }}>
+          <p className={styles.emptyState}>
             {scope === "season"
               ? "No predictions yet in this season."
               : "No predictions yet in this match cycle."}
           </p>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-            {activeView.top10.map(renderRow)}
-            {showPinnedCurrentUser && activeView.currentUserEntry && (
-              <>
-                <div className="muted" aria-hidden="true" style={{ textAlign: "center", fontSize: "0.75rem", lineHeight: 1 }}>
-                  ···
-                </div>
-                {renderRow(activeView.currentUserEntry)}
-              </>
-            )}
+          <div className={styles.tableWrap}>
+            <table className={styles.leaderboardTable}>
+              <thead>
+                <tr>
+                  <th scope="col">Rank</th>
+                  <th scope="col">Player</th>
+                  <th scope="col" className={styles.colNum}>Exact</th>
+                  <th scope="col" className={styles.colNum}>Pts</th>
+                </tr>
+              </thead>
+              <tbody>
+                {activeView.top10.map(renderLeaderboardRow)}
+                {showPinnedCurrentUser && activeView.currentUserEntry && (
+                  <>
+                    <tr aria-hidden="true">
+                      <td colSpan={4} className={styles.pinnedSepCell}>
+                        ···
+                      </td>
+                    </tr>
+                    {renderLeaderboardRow(activeView.currentUserEntry)}
+                  </>
+                )}
+              </tbody>
+            </table>
           </div>
         )}
-      </div>
+      </section>
     </div>
   );
 }

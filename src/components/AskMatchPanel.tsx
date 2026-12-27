@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { TeamLogo } from "@/components/TeamLogo";
+import styles from "./AskMatchPanel.module.css";
 
 type TournamentRound = "QF" | "SF" | "FINAL";
 
@@ -172,6 +174,7 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
 
   const [question, setQuestion] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [pendingThreadKey, setPendingThreadKey] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [lastFailedQuestion, setLastFailedQuestion] = useState<string | null>(null);
 
@@ -378,7 +381,9 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
         return;
       }
 
+      const threadSnapshot = activeThread;
       setSubmitting(true);
+      setPendingThreadKey(threadSnapshot.key);
       setErrorMsg(null);
       setLastFailedQuestion(null);
 
@@ -388,8 +393,6 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
         text: cleaned,
         createdAt: new Date().toISOString(),
       };
-
-      const threadSnapshot = activeThread;
       persistChats((prev) => {
         const curr = prev[threadSnapshot.key] ?? threadSnapshot;
         return {
@@ -452,6 +455,7 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
         setLastFailedQuestion(cleaned);
       } finally {
         setSubmitting(false);
+        setPendingThreadKey(null);
       }
     },
     [activeThread, matchId, persistChats, submitting],
@@ -463,36 +467,34 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
   };
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: "0.75rem" }}>
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "flex-start",
-          gap: "0.5rem",
-          flexWrap: "wrap",
-        }}
-      >
-        <div>
-          <h2 style={{ fontSize: "1rem", marginBottom: "0.2rem" }}>Ask the Match</h2>
-          <p className="muted" style={{ fontSize: "0.8rem" }}>
-            {activeThread.label}
-            {activeThread.cycle !== null ? ` · Cycle #${activeThread.cycle}` : ""}
+    <div className={styles.panel}>
+      <div className={styles.header}>
+        <div className={styles.headerMeta}>
+          <div className={styles.titleRow}>
+            <h2 className={styles.title}>Ask the Match</h2>
+            <span className={styles.aiBadge}>
+              <span className={styles.aiDot} aria-hidden="true" />
+              AI Studio
+            </span>
+          </div>
+          <p className={styles.contextLine}>
+            <span>{activeThread.label}</span>
+            {activeThread.cycle !== null && (
+              <span className={styles.cycleTag}>Cycle #{activeThread.cycle}</span>
+            )}
           </p>
         </div>
-        <div style={{ display: "flex", gap: "0.4rem" }}>
+        <div className={styles.headerActions}>
           <button
             type="button"
-            className="tab-btn"
-            style={{ fontSize: "0.75rem", padding: "0.3rem 0.6rem" }}
+            className={styles.ghostBtn}
             onClick={selectCurrentMatch}
           >
             Current match
           </button>
           <button
             type="button"
-            className="tab-btn"
-            style={{ fontSize: "0.75rem", padding: "0.3rem 0.6rem" }}
+            className={`${styles.ghostBtn} ${showPicker ? styles.ghostBtnActive : ""}`}
             onClick={() => setShowPicker((v) => !v)}
           >
             {showPicker ? "Close selector" : "Select past match"}
@@ -501,27 +503,13 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
       </div>
 
       {showPicker && (
-        <div
-          className="card"
-          style={{
-            padding: "0.65rem",
-            display: "flex",
-            flexDirection: "column",
-            gap: "0.5rem",
-          }}
-        >
-          <label className="muted" style={{ fontSize: "0.78rem" }}>
+        <div className={styles.picker}>
+          <label className={styles.pickerLabel}>
             Season
             <select
+              className={styles.pickerSelect}
               value={selectedTournamentId}
               onChange={(e) => setSelectedTournamentId(e.target.value)}
-              style={{
-                display: "block",
-                width: "100%",
-                marginTop: "0.25rem",
-                padding: "0.4rem",
-                borderRadius: "6px",
-              }}
             >
               {seasons.length === 0 && <option value="">No tournaments loaded</option>}
               {seasons.map((s) => (
@@ -532,19 +520,15 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
             </select>
           </label>
 
-          <div style={{ display: "flex", gap: "0.4rem" }}>
+          <div className={styles.roundBar}>
             {ROUNDS.map((round) => (
               <button
                 key={round}
                 type="button"
-                className="tab-btn"
+                className={`${styles.roundBtn} ${
+                  selectedRound === round ? styles.roundBtnActive : ""
+                }`}
                 aria-pressed={selectedRound === round}
-                style={{
-                  flex: 1,
-                  fontSize: "0.78rem",
-                  padding: "0.3rem",
-                  fontWeight: selectedRound === round ? 700 : 400,
-                }}
                 onClick={() => setSelectedRound(round)}
               >
                 {formatRoundLabel(round)}
@@ -553,54 +537,62 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
           </div>
 
           {loadingFixtures && (
-            <p className="muted" style={{ fontSize: "0.78rem" }}>
+            <p className={styles.pickerEmpty}>
               Loading {formatRoundLabel(selectedRound)} pairings…
             </p>
           )}
           {!loadingFixtures && roundFixtures.length === 0 && (
-            <p className="muted" style={{ fontSize: "0.78rem" }}>
+            <p className={styles.pickerEmpty}>
               No fixtures found for this round.
             </p>
           )}
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.35rem" }}>
-            {roundFixtures.map((fixture) => (
-              <button
-                key={fixture.id}
-                type="button"
-                className="tab-btn"
-                style={{
-                  textAlign: "left",
-                  padding: "0.45rem 0.6rem",
-                  fontSize: "0.8rem",
-                }}
-                onClick={() => selectFixtureChat(fixture)}
-              >
-                <strong>
-                  {fixture.teamA.shortName} vs {fixture.teamB.shortName}
-                </strong>{" "}
-                <span className="muted">
-                  ({fixture.status}
-                  {fixture.cycle !== null ? ` · #${fixture.cycle}` : ""})
-                </span>
-                {fixture.resultSummary && (
-                  <div className="muted" style={{ fontSize: "0.72rem" }}>
-                    {fixture.resultSummary}
+          <div className={styles.fixtureList}>
+            {roundFixtures.map((fixture) => {
+              const statusClass =
+                fixture.status === "live"
+                  ? styles.fixtureStatusLive
+                  : fixture.status === "completed"
+                    ? styles.fixtureStatusCompleted
+                    : "";
+              return (
+                <button
+                  key={fixture.id}
+                  type="button"
+                  className={styles.fixtureBtn}
+                  onClick={() => selectFixtureChat(fixture)}
+                >
+                  <div className={styles.fixtureHeader}>
+                    <span className={styles.fixtureTeams}>
+                      <TeamLogo team={fixture.teamA.shortName} size="sm" />
+                      <span>{fixture.teamA.shortName}</span>
+                      <span className={styles.vsText}>vs</span>
+                      <TeamLogo team={fixture.teamB.shortName} size="sm" />
+                      <span>{fixture.teamB.shortName}</span>
+                    </span>
+                    <span className={`${styles.fixtureStatus} ${statusClass}`}>
+                      {fixture.status}
+                      {fixture.cycle !== null ? ` · #${fixture.cycle}` : ""}
+                    </span>
                   </div>
-                )}
-              </button>
-            ))}
+                  {fixture.resultSummary && (
+                    <div className={styles.fixtureSummary}>
+                      {fixture.resultSummary}
+                    </div>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
 
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "0.35rem" }}>
+      <div className={styles.quickRow}>
         {QUICK_QUESTIONS.map((q) => (
           <button
             key={q}
             type="button"
-            className="tab-btn"
+            className={styles.quickChip}
             disabled={submitting}
-            style={{ fontSize: "0.75rem", padding: "0.28rem 0.55rem" }}
             onClick={() => void sendQuestion(q)}
           >
             {q}
@@ -608,62 +600,79 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
         ))}
       </div>
 
-      <div
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          gap: "0.5rem",
-          maxHeight: "260px",
-          overflowY: "auto",
-        }}
-        aria-live="polite"
-      >
-        {activeThread.messages.length === 0 && (
-          <p className="muted" style={{ fontSize: "0.82rem" }}>
-            Ask about score, top scorer, best bowler, last wicket, or a specific over.
-            Answers are strictly grounded in stored deliveries for this match.
-          </p>
+      <div className={styles.thread} aria-live="polite">
+        {activeThread.messages.length === 0 && pendingThreadKey !== activeThread.key && (
+          <div className={styles.emptyState}>
+            <p className={styles.emptyTitle}>Grounded Broadcast Q&amp;A</p>
+            <p className={styles.emptyCopy}>
+              Ask about score, top scorer, best bowler, last wicket, or a specific over.
+              Answers are strictly grounded in stored deliveries for this match.
+            </p>
+          </div>
         )}
         {activeThread.messages.map((msg) => (
           <div
             key={msg.id}
-            className="card"
-            style={{
-              padding: "0.55rem 0.7rem",
-              alignSelf: msg.role === "user" ? "flex-end" : "flex-start",
-              maxWidth: "92%",
-            }}
+            className={`${styles.messageRow} ${
+              msg.role === "user" ? styles.messageRowUser : styles.messageRowBot
+            }`}
           >
-            <p style={{ fontSize: "0.85rem", margin: 0 }}>{msg.text}</p>
-            {msg.role === "assistant" && (
-              <p className="muted" style={{ fontSize: "0.7rem", marginTop: "0.3rem" }}>
-                {msg.refused ? "Refused · Not in match data" : "Grounded"}
-                {msg.cycle !== undefined ? ` · Cycle #${msg.cycle}` : ""}
-                {msg.source === "llm" && msg.provider ? ` · ${msg.provider}` : ""}
-                {msg.source === "fallback" ? " · fallback" : ""}
-              </p>
-            )}
+            <div
+              className={
+                msg.role === "user"
+                  ? styles.userBubble
+                  : `${styles.botCard} ${msg.refused ? styles.botCardRefused : ""}`
+              }
+            >
+              <p className={styles.messageText}>{msg.text}</p>
+              {msg.role === "assistant" && (
+                <div className={styles.botMeta}>
+                  <span
+                    className={`${styles.metaBadge} ${
+                      msg.refused ? styles.badgeRefused : styles.badgeGrounded
+                    }`}
+                  >
+                    {msg.refused ? "Refused · Not in match data" : "Grounded"}
+                  </span>
+                  {msg.cycle !== undefined && (
+                    <span className={styles.metaBadge}>Cycle #{msg.cycle}</span>
+                  )}
+                  {msg.source === "llm" && msg.provider && (
+                    <span className={`${styles.metaBadge} ${styles.badgeSource}`}>
+                      {msg.provider}
+                    </span>
+                  )}
+                  {msg.source === "fallback" && (
+                    <span className={`${styles.metaBadge} ${styles.badgeSource}`}>
+                      fallback
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         ))}
+        {pendingThreadKey === activeThread.key && (
+          <div className={`${styles.messageRow} ${styles.messageRowBot}`}>
+            <div className={styles.thinkingBubble}>
+              <span className={styles.thinkingDots} aria-hidden="true">
+                <span className={styles.dot} />
+                <span className={styles.dot} />
+                <span className={styles.dot} />
+              </span>
+              <span>Analyzing deliveries…</span>
+            </div>
+          </div>
+        )}
       </div>
 
       {errorMsg && (
-        <div
-          role="alert"
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "0.5rem",
-            fontSize: "0.78rem",
-          }}
-        >
-          <span className="muted">{errorMsg}</span>
+        <div role="alert" className={styles.errorAlert}>
+          <span className={styles.errorText}>{errorMsg}</span>
           {lastFailedQuestion && (
             <button
               type="button"
-              className="tab-btn"
-              style={{ fontSize: "0.75rem", padding: "0.2rem 0.5rem" }}
+              className={styles.retryBtn}
               onClick={() => void sendQuestion(lastFailedQuestion)}
             >
               Retry
@@ -672,27 +681,28 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} style={{ display: "flex", gap: "0.4rem" }}>
-        <input
-          type="text"
-          value={question}
-          onChange={(e) => setQuestion(e.target.value)}
-          maxLength={MAX_QUESTION_LENGTH}
-          placeholder="Ask about this match..."
-          aria-label="Ask a question about this match"
-          disabled={submitting}
-          style={{
-            flex: 1,
-            padding: "0.5rem 0.65rem",
-            borderRadius: "6px",
-            minWidth: 0,
-          }}
-        />
+      <form onSubmit={handleSubmit} className={styles.composer}>
+        <div className={styles.inputWrap}>
+          <input
+            type="text"
+            className={styles.input}
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+            maxLength={MAX_QUESTION_LENGTH}
+            placeholder="Ask about this match..."
+            aria-label="Ask a question about this match"
+            disabled={submitting}
+          />
+          {question.length > 0 && (
+            <span className={styles.charCount} aria-hidden="true">
+              {question.length}/{MAX_QUESTION_LENGTH}
+            </span>
+          )}
+        </div>
         <button
           type="submit"
-          className="tab-btn"
+          className={styles.submitBtn}
           disabled={submitting || !question.trim()}
-          style={{ padding: "0.5rem 0.85rem", fontWeight: 600 }}
         >
           {submitting ? "Asking…" : "Ask"}
         </button>

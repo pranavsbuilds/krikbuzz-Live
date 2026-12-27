@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { TOKEN_STORAGE_KEY } from "@/components/AuthBar";
+import { ModerationAdminCard } from "@/components/ModerationAdminCard";
+import styles from "./admin.module.css";
 
 interface AuthUser {
   id: string;
@@ -57,15 +59,23 @@ const SIMULATE_SCENARIOS = [
   "end_of_over",
 ] as const;
 
-const INPUT_STYLE: React.CSSProperties = {
-  width: "100%",
-  padding: "0.55rem 0.7rem",
-  borderRadius: "0.5rem",
-  border: "1px solid var(--border)",
-  background: "var(--surface-elevated)",
-  color: "var(--text)",
-  fontSize: "0.9rem",
-};
+function scenarioClassName(scenario: (typeof SIMULATE_SCENARIOS)[number]): string {
+  switch (scenario) {
+    case "random":
+      return `${styles.simBtn} ${styles.simBtnPrimary}`;
+    case "wicket":
+      return `${styles.simBtn} ${styles.simBtnWicket}`;
+    case "4":
+      return `${styles.simBtn} ${styles.simBtnFour}`;
+    case "6":
+      return `${styles.simBtn} ${styles.simBtnSix}`;
+    case "wide":
+    case "no_ball":
+      return `${styles.simBtn} ${styles.simBtnExtra}`;
+    default:
+      return styles.simBtn;
+  }
+}
 
 export default function AdminPage() {
   const [token, setToken] = useState<string | null>(null);
@@ -350,59 +360,58 @@ export default function AdminPage() {
   };
 
   return (
-    <div className="app-shell">
-      <header className="top-bar">
-        <Link
-          href="/"
-          className="brand"
-          style={{ textDecoration: "none", color: "var(--text)" }}
-        >
-          Krikbuzz Admin
-        </Link>
-        <div style={{ display: "flex", gap: "0.4rem", alignItems: "center" }}>
-          <Link
-            href="/"
-            className="mini-btn"
-            style={{ textDecoration: "none", color: "var(--text)" }}
-          >
-            Live Match
+    <div className={styles.shell}>
+      <header className={styles.topBar}>
+        <div className={styles.topBarInner}>
+          <Link href="/" className={styles.brandLink}>
+            <img
+              src="/logo.svg"
+              alt="Krikbuzz Live"
+              width={32}
+              height={32}
+              className={styles.brandLogo}
+            />
+            <span>
+              KRIKBUZZ <span className={styles.brandAccent}>ADMIN</span>
+            </span>
           </Link>
-          {user && (
-            <button type="button" className="mini-btn" onClick={clearAuth}>
-              Sign Out
-            </button>
-          )}
+          <div className={styles.topBarActions}>
+            <Link href="/" className={styles.navBtn}>
+              ← Live Match
+            </Link>
+            {user && (
+              <button type="button" className={styles.navBtn} onClick={clearAuth}>
+                Sign Out
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
-      <main className="main-content">
+      <main className={styles.main}>
         {loading && (
-          <section className="card">
-            <p className="muted">Verifying admin session...</p>
+          <section className={styles.card}>
+            <p className={styles.cardDescription}>Verifying admin session...</p>
           </section>
         )}
 
         {!loading && sessionError && (
-          <section className="card">
-            <h1 style={{ fontSize: "1.1rem", marginBottom: "0.35rem" }}>
-              Session Verification Failed
-            </h1>
-            <p role="alert" className="muted" style={{ color: "#fca5a5", marginBottom: "0.85rem" }}>
+          <section className={styles.card}>
+            <div className={styles.cardHeader}>
+              <h1 className={styles.cardTitle}>Session Verification Failed</h1>
+            </div>
+            <p role="alert" className={styles.errorBar}>
               {sessionError}
             </p>
-            <div className="state-actions">
+            <div className={styles.stateActions}>
               <button
                 type="button"
-                className="pill-btn pill-btn-active"
+                className={styles.primaryBtn}
                 onClick={() => void verifySession()}
               >
                 Retry Verification
               </button>
-              <Link
-                href="/"
-                className="pill-btn"
-                style={{ textDecoration: "none" }}
-              >
+              <Link href="/" className={styles.secondaryBtn}>
                 Back to Match
               </Link>
             </div>
@@ -410,28 +419,20 @@ export default function AdminPage() {
         )}
 
         {!loading && !sessionError && (!user || user.role !== "admin") && (
-          <section className="card">
-            <h1 style={{ fontSize: "1.1rem", marginBottom: "0.35rem" }}>
-              Admin Access Required
-            </h1>
-            <p className="muted" style={{ marginBottom: "0.85rem" }}>
+          <section className={styles.card}>
+            <div className={styles.cardHeader}>
+              <h1 className={styles.cardTitle}>Admin Access Required</h1>
+            </div>
+            <p className={styles.cardDescription}>
               {user
                 ? `Signed in as ${user.name} (${user.role}). Only admins can access this page.`
                 : "Sign in with an admin account to control the match simulator."}
             </p>
-            <div className="state-actions">
-              <Link
-                href="/login"
-                className="pill-btn pill-btn-active"
-                style={{ textDecoration: "none" }}
-              >
+            <div className={styles.stateActions}>
+              <Link href="/login" className={styles.primaryBtn}>
                 Sign In
               </Link>
-              <Link
-                href="/"
-                className="pill-btn"
-                style={{ textDecoration: "none" }}
-              >
+              <Link href="/" className={styles.secondaryBtn}>
                 Back to Match
               </Link>
             </div>
@@ -440,23 +441,84 @@ export default function AdminPage() {
 
         {!loading && user && user.role === "admin" && (
           <>
-            <section className="card">
-              <div className="feed-header">
-                <h1 style={{ fontSize: "1.05rem" }}>Match Simulator Controls</h1>
-                <span className="status-pill">
+            <section className={styles.heroHeader} aria-label="Admin console overview">
+              <div className={styles.heroTop}>
+                <div>
+                  <h1 className={styles.heroTitle}>Broadcast Control Console</h1>
+                  <p className={styles.heroSubtitle}>
+                    Signed in as {user.name} ({user.email})
+                  </p>
+                </div>
+                <span
+                  className={`${styles.rolePill} ${
+                    user.isRootAdmin ? styles.rolePillRoot : ""
+                  }`}
+                >
                   {user.isRootAdmin ? "Root Admin" : "Invited Admin"}
                 </span>
               </div>
 
+              <div className={styles.kpiStrip}>
+                <div className={styles.kpiCard}>
+                  <span className={styles.kpiLabel}>Match Status</span>
+                  <span className={styles.kpiValue}>
+                    {match ? match.status : "—"}
+                  </span>
+                  <span className={styles.kpiSub}>
+                    {match ? `Cycle ${match.cycle} · Inn ${match.currentInnings}` : "Loading"}
+                  </span>
+                </div>
+                <div className={styles.kpiCard}>
+                  <span className={styles.kpiLabel}>Live Score</span>
+                  <span className={styles.kpiValue}>
+                    {match ? `${match.scorecard.runs}/${match.scorecard.wickets}` : "—"}
+                  </span>
+                  <span className={styles.kpiSub}>
+                    {match ? `${match.scorecard.overs} ov · CRR ${match.scorecard.runRate}` : "—"}
+                  </span>
+                </div>
+                <div className={styles.kpiCard}>
+                  <span className={styles.kpiLabel}>Admin Roster</span>
+                  <span className={styles.kpiValue}>
+                    {user.isRootAdmin ? `${admins.length}/${maxAdmins}` : "Active"}
+                  </span>
+                  <span className={styles.kpiSub}>
+                    {user.isRootAdmin ? `${pendingInvites.length} pending` : "Standard access"}
+                  </span>
+                </div>
+                <div className={styles.kpiCard}>
+                  <span className={styles.kpiLabel}>Privilege Level</span>
+                  <span className={styles.kpiValue}>
+                    {user.isRootAdmin ? "Root" : "Admin"}
+                  </span>
+                  <span className={styles.kpiSub}>
+                    {user.isRootAdmin ? "Full console access" : "Sim & moderation"}
+                  </span>
+                </div>
+              </div>
+            </section>
+
+            <section className={styles.card}>
+              <div className={styles.cardHeader}>
+                <div>
+                  <h2 className={styles.cardTitle}>Match Simulator Controls</h2>
+                  <p className={styles.cardDescription}>
+                    Step the live match feed forward with a controlled delivery scenario.
+                  </p>
+                </div>
+                <span className={styles.statusPill}>
+                  {match ? `Match: ${match.id}` : "Simulator"}
+                </span>
+              </div>
+
               {matchError ? (
-                <div style={{ marginBottom: "0.75rem" }}>
-                  <p role="alert" className="muted" style={{ color: "#fca5a5" }}>
+                <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", alignItems: "flex-start" }}>
+                  <p role="alert" className={styles.errorBar} style={{ width: "100%" }}>
                     {matchError}
                   </p>
                   <button
                     type="button"
-                    className="mini-btn"
-                    style={{ marginTop: "0.35rem" }}
+                    className={styles.secondaryBtn}
                     onClick={() =>
                       void loadMatch().catch((err) =>
                         setMatchError(
@@ -471,27 +533,32 @@ export default function AdminPage() {
                   </button>
                 </div>
               ) : match ? (
-                <div style={{ marginBottom: "0.75rem" }}>
-                  <p style={{ fontWeight: 700, fontSize: "0.95rem" }}>{match.title}</p>
-                  <p className="muted">
-                    Status: {match.status} · Cycle {match.cycle} · Innings{" "}
-                    {match.currentInnings} · {match.scorecard.runs}/
-                    {match.scorecard.wickets} ({match.scorecard.overs} ov)
-                  </p>
+                <div className={styles.matchMetaBox}>
+                  <div>
+                    <p className={styles.matchTitle}>{match.title}</p>
+                    <p className={styles.matchDetails}>
+                      Status: {match.status} · Cycle {match.cycle} · Innings{" "}
+                      {match.currentInnings} · {match.scorecard.runs}/
+                      {match.scorecard.wickets} ({match.scorecard.overs} ov)
+                    </p>
+                  </div>
+                  {match.scorecard.target !== null && (
+                    <span className={styles.rolePill}>
+                      Target {match.scorecard.target}
+                    </span>
+                  )}
                 </div>
               ) : (
-                <p className="muted" style={{ marginBottom: "0.75rem" }}>
-                  Loading match status...
-                </p>
+                <p className={styles.cardDescription}>Loading match status...</p>
               )}
 
-              <div className="state-actions">
+              <div className={styles.simGrid}>
                 {SIMULATE_SCENARIOS.map((scenario) => (
                   <button
                     key={scenario}
                     type="button"
                     disabled={stepping}
-                    className="pill-btn"
+                    className={scenarioClassName(scenario)}
                     onClick={() => void handleSimulate(scenario)}
                   >
                     {scenario}
@@ -500,32 +567,39 @@ export default function AdminPage() {
               </div>
 
               {simNotice && (
-                <p className="muted" style={{ marginTop: "0.75rem" }}>
+                <p role="status" className={styles.noticeBar}>
                   {simNotice}
                 </p>
               )}
             </section>
 
+            {token && (
+              <ModerationAdminCard
+                token={token}
+                currentUserId={user.id}
+                isRootAdmin={user.isRootAdmin}
+              />
+            )}
+
             {user.isRootAdmin && (
-              <section className="card">
-                <div className="feed-header">
-                  <h2 style={{ fontSize: "1.05rem" }}>
-                    Admins ({admins.length} / {maxAdmins})
-                  </h2>
-                  <span className="status-pill">Root Only</span>
+              <section className={styles.card}>
+                <div className={styles.cardHeader}>
+                  <div>
+                    <h2 className={styles.cardTitle}>
+                      Admins ({admins.length} / {maxAdmins})
+                    </h2>
+                    <p className={styles.cardDescription}>
+                      Manage invited co-admins and generate single-use onboarding links.
+                    </p>
+                  </div>
+                  <span className={`${styles.rolePill} ${styles.rolePillRoot}`}>
+                    Root Only
+                  </span>
                 </div>
 
-                <form
-                  onSubmit={handleCreateInvite}
-                  style={{
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "0.6rem",
-                    marginBottom: "1rem",
-                  }}
-                >
-                  <label style={{ display: "flex", flexDirection: "column", gap: "0.25rem" }}>
-                    <span className="muted">
+                <form onSubmit={handleCreateInvite} className={styles.inviteForm}>
+                  <label className={styles.inviteField}>
+                    <span className={styles.fieldLabel}>
                       Optional Invitee Email (leave blank for open one-time link)
                     </span>
                     <input
@@ -534,53 +608,50 @@ export default function AdminPage() {
                       value={inviteEmail}
                       onChange={(e) => setInviteEmail(e.target.value)}
                       placeholder="co-admin@example.com"
-                      style={INPUT_STYLE}
+                      className={styles.input}
                     />
                   </label>
                   <button
                     type="submit"
                     disabled={busyAdminAction}
-                    className="pill-btn pill-btn-active"
-                    style={{ alignSelf: "flex-start" }}
+                    className={styles.primaryBtn}
                   >
                     Create Invite Link
                   </button>
                 </form>
 
                 {createdInviteUrl && (
-                  <div
-                    className="state-card"
-                    style={{ borderRadius: "0.6rem", marginBottom: "1rem" }}
-                  >
-                    <p className="accent-text" style={{ marginBottom: "0.35rem" }}>
+                  <div className={styles.inviteCallout}>
+                    <p className={styles.inviteCalloutLabel}>
                       One-time invite link (shown once):
                     </p>
-                    <input
-                      type="text"
-                      readOnly
-                      value={createdInviteUrl}
-                      aria-label="One-time invite URL"
-                      style={{ ...INPUT_STYLE, marginBottom: "0.5rem" }}
-                    />
-                    <button
-                      type="button"
-                      className="mini-btn mini-btn-accent"
-                      onClick={() => void handleCopyInvite()}
-                    >
-                      {copied ? "Copied" : "Copy Link"}
-                    </button>
+                    <div className={styles.inviteCalloutRow}>
+                      <input
+                        type="text"
+                        readOnly
+                        value={createdInviteUrl}
+                        aria-label="One-time invite URL"
+                        className={styles.inviteUrlInput}
+                      />
+                      <button
+                        type="button"
+                        className={styles.secondaryBtn}
+                        onClick={() => void handleCopyInvite()}
+                      >
+                        {copied ? "Copied" : "Copy Link"}
+                      </button>
+                    </div>
                   </div>
                 )}
 
                 {directoryError && (
-                  <div style={{ marginBottom: "0.75rem" }}>
-                    <p role="alert" className="muted" style={{ color: "#fca5a5" }}>
+                  <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem", alignItems: "flex-start" }}>
+                    <p role="alert" className={styles.errorBar} style={{ width: "100%" }}>
                       {directoryError}
                     </p>
                     <button
                       type="button"
-                      className="mini-btn"
-                      style={{ marginTop: "0.35rem" }}
+                      className={styles.secondaryBtn}
                       onClick={() => {
                         if (!token) return;
                         void loadAdminDirectory(token).catch((err) =>
@@ -598,110 +669,105 @@ export default function AdminPage() {
                 )}
 
                 {adminNotice && (
-                  <p
-                    role="alert"
-                    style={{
-                      color: "#fca5a5",
-                      fontSize: "0.85rem",
-                      fontWeight: 600,
-                      marginBottom: "0.75rem",
-                    }}
-                  >
+                  <p role="alert" className={styles.errorBar}>
                     {adminNotice}
                   </p>
                 )}
 
-                <ul className="ball-list" style={{ marginBottom: "1rem" }}>
-                  {admins.map((adm) => (
-                    <li
-                      key={adm.id}
-                      className="ball-item"
-                      style={{
-                        alignItems: "center",
-                        justifyContent: "space-between",
-                        flexWrap: "wrap",
-                      }}
-                    >
-                      <div>
-                        <p style={{ fontWeight: 700, fontSize: "0.88rem" }}>
-                          {adm.name}{" "}
-                          <span className="status-pill" style={{ marginLeft: "0.3rem" }}>
-                            {adm.isRootAdmin ? "Root" : "Invited"}
-                          </span>
-                        </p>
-                        <p className="muted">{adm.email}</p>
-                      </div>
-
-                      {!adm.isRootAdmin && (
-                        <div style={{ display: "flex", gap: "0.4rem" }}>
-                          {confirmDeleteId === adm.id ? (
-                            <>
-                              <button
-                                type="button"
-                                disabled={busyAdminAction}
-                                className="mini-btn"
-                                style={{
-                                  background: "rgba(239, 68, 68, 0.25)",
-                                  color: "#fca5a5",
-                                  borderColor: "rgba(239, 68, 68, 0.55)",
-                                }}
-                                onClick={() => void handleDeleteAdmin(adm.id)}
-                              >
-                                Confirm Delete
-                              </button>
-                              <button
-                                type="button"
-                                disabled={busyAdminAction}
-                                className="mini-btn"
-                                onClick={() => setConfirmDeleteId(null)}
-                              >
-                                Cancel
-                              </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={busyAdminAction}
-                              className="mini-btn"
-                              onClick={() => setConfirmDeleteId(adm.id)}
+                <div className={styles.tableWrap}>
+                  <table className={styles.rosterTable}>
+                    <thead>
+                      <tr>
+                        <th>Administrator</th>
+                        <th>Email</th>
+                        <th>Role</th>
+                        <th className={styles.thRight}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {admins.map((adm) => (
+                        <tr key={adm.id}>
+                          <td>
+                            <div className={styles.adminCell}>
+                              <span className={styles.avatar} aria-hidden="true">
+                                {(adm.name || "A").slice(0, 1).toUpperCase()}
+                              </span>
+                              <span className={styles.adminName}>{adm.name}</span>
+                            </div>
+                          </td>
+                          <td>{adm.email}</td>
+                          <td>
+                            <span
+                              className={`${styles.rolePill} ${
+                                adm.isRootAdmin ? styles.rolePillRoot : ""
+                              }`}
                             >
-                              Delete
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+                              {adm.isRootAdmin ? "Root" : "Invited"}
+                            </span>
+                          </td>
+                          <td>
+                            <div className={styles.actionGroup}>
+                              {!adm.isRootAdmin ? (
+                                confirmDeleteId === adm.id ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={busyAdminAction}
+                                      className={styles.dangerBtn}
+                                      onClick={() => void handleDeleteAdmin(adm.id)}
+                                    >
+                                      Confirm Delete
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busyAdminAction}
+                                      className={styles.secondaryBtn}
+                                      onClick={() => setConfirmDeleteId(null)}
+                                    >
+                                      Cancel
+                                    </button>
+                                  </>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={busyAdminAction}
+                                    className={styles.dangerBtn}
+                                    onClick={() => setConfirmDeleteId(adm.id)}
+                                  >
+                                    Delete
+                                  </button>
+                                )
+                              ) : (
+                                <span className={styles.cardDescription}>Protected</span>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
 
                 {pendingInvites.length > 0 && (
-                  <div className="upcoming-section">
-                    <h3 className="upcoming-heading">
+                  <div className={styles.subSection}>
+                    <h3 className={styles.subHeading}>
                       Pending Invites ({pendingInvites.length})
                     </h3>
-                    <ul className="ball-list">
+                    <ul className={styles.inviteList}>
                       {pendingInvites.map((inv) => (
-                        <li
-                          key={inv.id}
-                          className="ball-item"
-                          style={{
-                            alignItems: "center",
-                            justifyContent: "space-between",
-                            flexWrap: "wrap",
-                          }}
-                        >
+                        <li key={inv.id} className={styles.inviteRow}>
                           <div>
-                            <p style={{ fontSize: "0.85rem", fontWeight: 600 }}>
+                            <p className={styles.inviteEmail}>
                               {inv.email ?? "Open one-time invite"}
                             </p>
-                            <p className="muted">
+                            <p className={styles.inviteExpiry}>
                               Expires {new Date(inv.expiresAt).toLocaleString()}
                             </p>
                           </div>
                           <button
                             type="button"
                             disabled={busyAdminAction}
-                            className="mini-btn"
+                            className={styles.dangerBtn}
                             onClick={() => void handleRevokeInvite(inv.id)}
                           >
                             Revoke

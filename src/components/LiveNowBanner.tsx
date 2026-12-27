@@ -1,23 +1,13 @@
 "use client";
 
 import { useMatchLive } from "@/components/MatchLiveProvider";
+import { TeamLogo } from "@/components/TeamLogo";
 
 function formatRound(round: string | null | undefined, slot: number | null | undefined): string | null {
   if (!round) return null;
   if (round === "FINAL") return "Final";
   return slot ? `${round}${slot}` : round;
 }
-
-const BANNER_BUTTON_STYLE = {
-  width: "100%",
-  borderTop: "none",
-  borderLeft: "none",
-  borderRight: "none",
-  color: "inherit",
-  font: "inherit",
-  textAlign: "left" as const,
-  cursor: "pointer",
-};
 
 export function LiveNowBanner({ onSelectFeed }: { onSelectFeed?: () => void }) {
   const {
@@ -49,14 +39,15 @@ export function LiveNowBanner({ onSelectFeed }: { onSelectFeed?: () => void }) {
       <button
         type="button"
         className="live-now-banner"
-        style={BANNER_BUTTON_STYLE}
         aria-label="Watch live match"
         onClick={handleClick}
       >
-        <span className="status-pill">LIVE FEED</span>
-        <span className="muted" style={{ fontSize: "0.78rem" }}>
-          Reconnecting to live match...
-        </span>
+        <div className="live-now-left">
+          <span className="status-pill">LIVE FEED</span>
+          <span className="muted" style={{ fontSize: "0.78rem" }}>
+            Reconnecting to live match...
+          </span>
+        </div>
       </button>
     );
   }
@@ -64,10 +55,12 @@ export function LiveNowBanner({ onSelectFeed }: { onSelectFeed?: () => void }) {
   if (!liveMatch) {
     return (
       <section className="live-now-banner" aria-label="Currently live match">
-        <span className="status-pill">LIVE NOW</span>
-        <span className="muted" style={{ fontSize: "0.78rem" }}>
-          Loading currently live match...
-        </span>
+        <div className="live-now-left">
+          <span className="status-pill">LIVE NOW</span>
+          <span className="muted" style={{ fontSize: "0.78rem" }}>
+            Loading currently live match...
+          </span>
+        </div>
       </section>
     );
   }
@@ -77,6 +70,7 @@ export function LiveNowBanner({ onSelectFeed }: { onSelectFeed?: () => void }) {
     formatRound(liveMatch.tournament?.round, liveMatch.tournament?.slot),
   ].filter(Boolean);
   const isHttpFallback = wsStatus === "offline" && !error;
+  const isActivelyLive = liveMatch.status === "live" && (!error || wsStatus !== "offline");
   const statusTag =
     wsStatus === "offline" && error
       ? "OFFLINE"
@@ -92,21 +86,20 @@ export function LiveNowBanner({ onSelectFeed }: { onSelectFeed?: () => void }) {
     <button
       type="button"
       className="live-now-banner"
-      style={BANNER_BUTTON_STYLE}
       aria-label={`Watch live match: ${liveMatch.title}`}
       aria-live="polite"
       onClick={handleClick}
     >
       <div className="live-now-left">
-        <span
-          className={
-            liveMatch.status === "live" && (!error || wsStatus !== "offline")
-              ? "live-pill"
-              : "status-pill"
-          }
-        >
+        <span className={isActivelyLive ? "live-pill" : "status-pill"}>
+          {isActivelyLive && <span className="live-dot" aria-hidden="true" />}
           {statusTag}
         </span>
+        <div className="live-now-teams" aria-hidden="true">
+          <TeamLogo team={liveMatch.teamA.shortName} size="sm" />
+          <span className="live-now-vs">vs</span>
+          <TeamLogo team={liveMatch.teamB.shortName} size="sm" />
+        </div>
         <div className="live-now-meta">
           <span className="live-now-title">{liveMatch.title}</span>
           {contextParts.length > 0 && (
