@@ -51,11 +51,15 @@ Copy `.env.example` to `.env` (never commit `.env` or real keys):
 | `AI_PROVIDER` | Fallback LLM provider (`groq`, `gemini`, `openrouter`) |
 | `GEMINI_API_KEY` | Gemini API key (optional until M6) |
 | `OPENROUTER_API_KEY` | OpenRouter API key (used for free Decisions API moderation & optional AI fallback) |
+| `CLOUDFLARE_ACCOUNT_ID` | Optional Cloudflare account ID for Workers AI Clef-Flash moderation |
+| `CLOUDFLARE_API_TOKEN` | Optional Cloudflare API token for Workers AI Clef-Flash moderation |
+| `CLOUDFLARE_CLEF_MODEL` | Optional Cloudflare moderation model (default `@cf/cloudflare/clef-flash`) |
+| `CLOUDFLARE_MODERATION_TIMEOUT_MS` | Timeout for Cloudflare moderation call (default `700`) |
 | `MODERATION_PROVIDER` | Primary moderation provider (`openrouter-decisions` or `openai`) |
-| `MODERATION_MODEL` | Primary decision model (default `perplexity/pplx-decider-v1.3:free`) |
+| `MODERATION_MODEL` | Primary decision model (`antdigital/lingdt-decision-fast-1.0:free` in `.env.example`) |
 | `MODERATION_FALLBACK_PROVIDER` | Fallback moderation provider (`openrouter-decisions` or `openai`) |
-| `MODERATION_FALLBACK_MODEL` | Fallback decision model (default `antdigital/lingdt-decision-fast-1.0:free`) |
-| `MODERATION_TIMEOUT_MS` | Timeout per remote moderation API call (default `1500`) |
+| `MODERATION_FALLBACK_MODEL` | Fallback decision model (`perplexity/pplx-decider-v1.3:free` in `.env.example`) |
+| `MODERATION_TIMEOUT_MS` | Timeout per remote moderation API call (`5000` in `.env.example`, `1500` on Render blueprint) |
 | `OPENAI_API_KEY` | Optional OpenAI key enabling `omni-moderation-latest` fallback |
 
 ---
@@ -64,7 +68,7 @@ Copy `.env.example` to `.env` (never commit `.env` or real keys):
 
 | Role | Email | Password |
 | :--- | :--- | :--- |
-| `admin` | `admin@krikbuzz.live` | *(set via `ADMIN_PASSWORD` in `.env` — never commit real passwords)* |
+| `admin` | `admin@krikbuzz.demo` | *(set via `ADMIN_PASSWORD` in `.env` — never commit real passwords)* |
 | `fan` (demo 1) | `fan1@krikbuzz.demo` | `DemoFan@1234` |
 | `fan` (demo 2) | `fan2@krikbuzz.demo` | `DemoFan@1234` |
 
