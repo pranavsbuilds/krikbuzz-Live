@@ -27,20 +27,29 @@ export function buildPoolConfig(
   connectionString: string,
   env: Record<string, string | undefined> = process.env,
 ): PoolConfig {
-  const config: PoolConfig = {
-    connectionString,
-    max: parsePositiveInt(env.PG_POOL_MAX, 10),
-    idleTimeoutMillis: parsePositiveInt(env.PG_POOL_IDLE_TIMEOUT_MS, 30_000),
-    connectionTimeoutMillis: parsePositiveInt(
-      env.PG_POOL_CONNECTION_TIMEOUT_MS,
-      10_000,
-    ),
-  };
-
   let url: URL | null = null;
   try {
     url = new URL(connectionString);
   } catch {
+    url = null;
+  }
+
+  const isSupabaseSessionPooler =
+    url !== null &&
+    url.hostname.toLowerCase().endsWith(".pooler.supabase.com") &&
+    (url.port === "5432" || url.port === "");
+
+  const config: PoolConfig = {
+    connectionString,
+    max: parsePositiveInt(env.PG_POOL_MAX, isSupabaseSessionPooler ? 5 : 10),
+    idleTimeoutMillis: parsePositiveInt(env.PG_POOL_IDLE_TIMEOUT_MS, 30_000),
+    connectionTimeoutMillis: parsePositiveInt(
+      env.PG_POOL_CONNECTION_TIMEOUT_MS,
+      isSupabaseSessionPooler ? 25_000 : 10_000,
+    ),
+  };
+
+  if (!url) {
     return config;
   }
 

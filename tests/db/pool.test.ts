@@ -15,6 +15,16 @@ describe("DB pool & SSL configuration", () => {
     expect(cfg.connectionTimeoutMillis).toBe(10_000);
   });
 
+  it("uses conservative pool defaults (max=5, timeout=25s) for Supabase session pooler (:5432)", () => {
+    const cfg = buildPoolConfig(
+      "postgresql://postgres.ref:secret@aws-0-ap-south-1.pooler.supabase.com:5432/postgres?sslmode=require",
+      {},
+    );
+    expect(cfg.max).toBe(5);
+    expect(cfg.connectionTimeoutMillis).toBe(25_000);
+    expect(cfg.ssl).toEqual({ rejectUnauthorized: false });
+  });
+
   it("auto-enables SSL with rejectUnauthorized: false for Supabase direct host without sslmode", () => {
     const cfg = buildPoolConfig(
       "postgresql://postgres:secret@db.abcdef.supabase.co:5432/postgres",

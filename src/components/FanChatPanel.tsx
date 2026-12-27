@@ -50,7 +50,7 @@ const PREVIEW_MESSAGE =
 
 function formatSourceLabel(source: string): string {
   if (source === "rules") return "Rule filter";
-  if (source === "openrouter_decisions") return "AI Decision";
+  if (source === "cloudflare_clef" || source === "openrouter_decisions") return "AI Decision";
   if (source === "openai_moderation") return "AI Moderation";
   return "Fallback";
 }
