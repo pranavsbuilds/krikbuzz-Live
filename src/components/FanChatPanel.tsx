@@ -209,7 +209,7 @@ export function FanChatPanel({ matchId = "demo" }: { matchId?: string }) {
           return;
         }
         if (!res.ok) {
-          throw new Error(`Could not load chat (${res.status})`);
+          throw new Error("Could not load chat right now. Please retry.");
         }
         const data = (await res.json()) as { messages?: ChatMessageItem[] };
         if (reqGen !== historyReqGenRef.current) return;
@@ -394,7 +394,11 @@ export function FanChatPanel({ matchId = "demo" }: { matchId?: string }) {
       }
 
       if (!res.ok) {
-        setSendError(body.error || `Failed to send (${res.status}).`);
+        setSendError(
+          res.status >= 500
+            ? "Could not send message right now. Please retry."
+            : body.error || "Could not send message. Please retry.",
+        );
         return;
       }
 

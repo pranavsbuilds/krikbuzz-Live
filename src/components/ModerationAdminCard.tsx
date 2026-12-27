@@ -89,7 +89,7 @@ export function ModerationAdminCard({
         return;
       }
       if (!res.ok) {
-        throw new Error(`Could not load moderation queue (${res.status})`);
+        throw new Error("Could not load moderation queue right now.");
       }
       const data = (await res.json()) as {
         offenders?: OffenderRow[];
@@ -170,7 +170,11 @@ export function ModerationAdminCard({
       }
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setNotice(body.error || "Failed to block account.");
+        setNotice(
+          res.status >= 500
+            ? "Could not block account right now. Please retry."
+            : body.error || "Failed to block account.",
+        );
         return;
       }
       setConfirmBlockId(null);
@@ -202,7 +206,11 @@ export function ModerationAdminCard({
       }
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setNotice(body.error || "Failed to unblock account.");
+        setNotice(
+          res.status >= 500
+            ? "Could not unblock account right now. Please retry."
+            : body.error || "Failed to unblock account.",
+        );
         return;
       }
       setNotice("Account unblocked.");
@@ -236,7 +244,11 @@ export function ModerationAdminCard({
       }
       const body = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setNotice(body.error || "Failed to delete fan account.");
+        setNotice(
+          res.status >= 500
+            ? "Could not delete fan account right now. Please retry."
+            : body.error || "Failed to delete fan account.",
+        );
         return;
       }
       setConfirmDeleteId(null);

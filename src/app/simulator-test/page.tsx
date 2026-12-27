@@ -296,8 +296,8 @@ export default function SimulatorTestPage() {
         return;
       }
       setAdminStatus(`OK (${scenario}): emitted ${data.balls?.length ?? 0} ball(s)`);
-    } catch (err) {
-      setAdminStatus(`Network error: ${err instanceof Error ? err.message : String(err)}`);
+    } catch {
+      setAdminStatus("Network error. Please retry.");
     }
   };
 
@@ -538,15 +538,10 @@ export default function SimulatorTestPage() {
                       </div>
                       <div className="muted" style={{ fontSize: "0.78rem", marginTop: "0.15rem" }}>
                         {ball.commentary ? (
-                          <>
-                            {ball.commentary}{" "}
-                            <span style={{ fontSize: "0.68rem", opacity: 0.8 }}>
-                              [{ball.commentarySrc ?? "patch"}]
-                            </span>
-                          </>
+                          <>{ball.commentary}</>
                         ) : (
                           <span style={{ fontStyle: "italic", opacity: 0.7 }}>
-                            Waiting for async commentary patch...
+                            Waiting for commentary...
                           </span>
                         )}
                       </div>

@@ -444,12 +444,13 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
           if (res.status === 403 && errBody.code === "ACCOUNT_BLOCKED") {
             throw new Error(errBody.error || "Your account has been suspended.");
           }
-          throw new Error(
-            errBody.error ||
-              (res.status === 429
-                ? "Too many questions. Please wait a moment and retry."
-                : `Request failed (${res.status})`),
-          );
+          if (res.status === 429) {
+            throw new Error("Too many questions. Please wait a moment and retry.");
+          }
+          if (res.status >= 500) {
+            throw new Error("Could not answer right now. Please try again.");
+          }
+          throw new Error(errBody.error || "Could not answer this question. Please try again.");
         }
         const data = (await res.json()) as AskApiResponse;
         const botMsg: ChatMessage = {
@@ -498,10 +499,6 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
         <div className={styles.headerMeta}>
           <div className={styles.titleRow}>
             <h2 className={styles.title}>Ask the Match</h2>
-            <span className={styles.aiBadge}>
-              <span className={styles.aiDot} aria-hidden="true" />
-              AI Studio
-            </span>
           </div>
           <p className={styles.contextLine}>
             <span>{activeThread.label}</span>
@@ -662,16 +659,6 @@ export function AskMatchPanel({ matchId }: { matchId: string }) {
                   </span>
                   {msg.cycle !== undefined && (
                     <span className={styles.metaBadge}>Cycle #{msg.cycle}</span>
-                  )}
-                  {msg.source === "llm" && msg.provider && (
-                    <span className={`${styles.metaBadge} ${styles.badgeSource}`}>
-                      {msg.provider}
-                    </span>
-                  )}
-                  {msg.source === "fallback" && (
-                    <span className={`${styles.metaBadge} ${styles.badgeSource}`}>
-                      fallback
-                    </span>
                   )}
                 </div>
               )}
