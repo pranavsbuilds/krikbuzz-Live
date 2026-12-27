@@ -14,6 +14,7 @@ A running log of real engineering, infrastructure, and trade-off problems encoun
 | [006](./006-supabase-ssl-and-idle-timeout-defaults.md) | Supabase `pg` SSL `sslmode` override & `SIM_IDLE_TIMEOUT_MS=180000` fallback mismatch | Solved | Defaulted `parseIdleTimeoutMs` to `0` (24/7 continuous ticking); added `buildPoolConfig` stripping `sslmode`, Supabase SSL, pool caps/timeouts, and `pool.on("error")` |
 | [007](./007-render-next-config-ts-oom-runtime.md) | Render Free OOM crash at startup from `next.config.ts` triggering `yarn add typescript` | Solved | Replaced `next.config.ts` with `next.config.mjs` (JSDoc typed) and updated `Dockerfile` so the pruned prod image needs zero runtime `typescript` |
 | [008](./008-duplicate-ws-and-reconnect-bugs.md) | 3 duplicate WS sockets/tab, missing reconnect, missing `match_reset.tournamentId`, & async races | Solved | Consolidated onto shared `MatchLiveProvider` (`1` WS/tab), backoff + `online`/`visibility` recovery, `WsMatchResetMessage.tournamentId`, `.unref()` heartbeat, `isStaleMatchSnapshot`, & `tokenRef` guard |
+| [009](./009-free-decision-model-moderation-and-render-ram.md) | Free-tier moderation API outage/rotation, Hinglish gaps, & Render Free `512 MB` RAM cap | Solved | 3-stage hybrid pipeline (rules -> `pplx-decider-v1.3:free` -> `lingdt-decision-fast-1.0:free` / optional `omni-moderation-latest` -> fail-open rules) + cross-surface strike log & live JWT blocking |
 
 ## Entry Template
 
